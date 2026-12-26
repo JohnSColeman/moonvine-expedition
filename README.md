@@ -4,6 +4,8 @@ A cooperative jungle game for 1 to 4 players, each on their own phone or compute
 in the caves and temples, survive 10 dangers with 5 remedies, and get everyone back to camp.
 
 This branch (`3D`) has the isometric edition; `main` has the flat map. The rules and networking are the same.
+It is published at https://johnscoleman.github.io/moonvine-expedition/3d/ by the "Publish site" workflow on `main`,
+and keeps its own saved game.
 
 ## Run it
 
