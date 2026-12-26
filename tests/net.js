@@ -1,5 +1,5 @@
 // Plays the game on separate "phones" (browser contexts) joined over real WebRTC, with the QR step
-// replaced by pasting the text codes. Parts are independent:  node tests/net.js game [players] | rejoin | solo
+// replaced by pasting the text codes. Parts are independent:  node tests/net.js game [players] | rejoin | solo | relay
 const {chromium}=require('playwright'), path=require('path'), assert=require('assert');
 const bot=require('./bot.js'), URL='file://'+path.resolve(__dirname,'../index.html'), SHOTS=process.env.SHOTS;
 const [part='game', count='4']=process.argv.slice(2), errs=[];
@@ -52,5 +52,13 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
   if(part==='solo'){ const p=await phone(b,0,{width:360,height:740}); await p.fill('#my-name','Robin'); await p.click('#btn-host'); await p.click('#btn-start'); await play([p]); assert(await p.evaluate(()=>!!G.over));
     for(const w of [320,360,768,1024]){ await p.setViewportSize({width:w,height:740}); assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll at '+w); }
     await p.evaluate(()=>{ closeModal(); showRules(); }); await wait(100); await shot(p,'rules'); console.log('solo game finished; fits 320 to 1024 px'); }
+  if(part==='relay'){ const p=await phone(b,0), host=async()=>{ await p.reload(); await p.fill('#my-name','Robin'); await p.click('#btn-host'); };
+    const state=()=>p.textContent('#relay-state'), type=async(u,c)=>{ await p.evaluate(([u,c])=>{ document.querySelector('#relay-box').open=true; document.querySelector('#relay-user').value=u; document.querySelector('#relay-pass').value=c; saveRelay(); },[u,c]); };
+    await host(); assert.strictEqual(await state(),'off');
+    await p.evaluate(()=>localStorage.setItem('hotpress-p2p-relay',JSON.stringify({u:'test-user',c:'test-pass'}))); await host(); assert.strictEqual(await state(),'on');
+    await p.click('#btn-add'); await p.waitForSelector('#offer-text',{state:'attached'}); assert.deepStrictEqual(await p.evaluate(async()=>(await NET.decode(document.querySelector('#offer-text').value)).r),{u:'test-user',c:'test-pass'});
+    await type('other','login'); await host(); assert.strictEqual(await p.evaluate(()=>getRelay().u),'other');
+    await type('',''); await host(); assert.strictEqual(await state(),'off'); assert(await p.evaluate(()=>localStorage.getItem('hotpress-p2p-relay').includes('test-user')));
+    console.log('uses the Hot Off The Press! login; typing or clearing one here leaves that game alone'); }
   assert.deepStrictEqual(errs,[]); console.log(part+': passed');
  }catch(e){ console.log('FAILED',part,count,e.message.slice(0,900),errs); process.exitCode=1; } await b.close(); })();

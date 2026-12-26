@@ -21,7 +21,8 @@ works solo, and with others by pasting the text codes.
 
 The host holds the full game, saves it after every move, and sends each phone a view in which face-down
 cards are only counted. Google's STUN server helps phones find each other and sees their public IP
-addresses; no game data passes through it. The optional relay works as in Hot Off The Press!
+addresses; no game data passes through it. The optional relay works as in Hot Off The Press!, and when both games are on the same site,
+a relay login saved there on the host's phone is used here too. No login is stored in this repository.
 
 ## Tests
 
