@@ -1,0 +1,29 @@
+# Moonvine Expedition
+
+A cooperative jungle game for 1 to 4 players, each on their own phone or computer. Find all 8 treasures
+in the caves and temples, survive 10 dangers with 5 remedies, and get everyone back to camp.
+
+## Run it
+
+There is no build step and no server code. Put the folder on any HTTPS host, such as GitHub Pages, and open
+`index.html`. HTTPS is needed for scanning codes with the camera. Opened straight from disk, the game
+works solo, and with others by pasting the text codes.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `map.js` | Map generator: 4x4 tiles, every room entrance joined to a way out |
+| `engine.js` | Rules; runs only on the host |
+| `net.js`, `qr/` | WebRTC connections and QR pairing, unchanged from Hot Off The Press! (`p2p` branch) |
+| `art.js` | All drawings, as SVG |
+| `game.js`, `index.html`, `style.css` | Lobby, pairing, board, turns |
+
+The host holds the full game, saves it after every move, and sends each phone a view in which face-down
+cards are only counted. Google's STUN server helps phones find each other and sees their public IP
+addresses; no game data passes through it. The optional relay works as in Hot Off The Press!
+
+## Tests
+
+    node tests/engine.js              # or one part: maps | rules | bot | random
+    node tests/net.js game 4          # needs Playwright; also: rejoin | solo

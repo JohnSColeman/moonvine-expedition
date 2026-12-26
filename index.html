@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1322">
+<title>Moonvine Expedition</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314403f'/%3E%3Cpath d='M16 5a11 11 0 1 0 11 11A9 9 0 0 1 16 5z' fill='%23ffd76b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="setup">
+  <header class="title"><div id="title-art" aria-hidden="true"></div><h1>Moonvine Expedition</h1>
+    <p>Eight treasures, ten dangers, one team. Get in, find everything, and get everyone back to camp.</p></header>
+
+  <section id="mode-box" class="panel">
+    <label for="my-name">Your name</label>
+    <input type="text" id="my-name" maxlength="16" autocomplete="nickname">
+    <div class="row"><button class="primary" id="btn-host">Host or play solo</button><button id="btn-join">Join a game</button></div>
+    <div id="host-resume" class="hidden"><p>You have an expedition in progress on this device.</p>
+      <div class="row"><button class="primary" id="btn-host-resume">Resume it</button><button id="btn-host-discard">Discard it</button></div></div>
+    <button class="link" id="btn-rules1">How to play</button>
+  </section>
+
+  <section id="lobby" class="panel hidden">
+    <h2 id="lobby-title"></h2>
+    <div id="lobby-list"></div>
+    <div id="colour-box" class="hidden"><p class="lab">Your explorer</p><div id="colours" class="colours"></div></div>
+    <div id="join-box"></div>
+    <button id="btn-add" class="hidden">Add a player</button>
+    <div id="pair-box"></div>
+    <div id="host-opts" class="hidden">
+      <label for="opt-remedies">Remedies in the pack</label>
+      <select id="opt-remedies"><option value="5">All 5 (standard)</option><option value="3">3 at random (harder)</option><option value="1">1 at random (perilous)</option></select>
+      <label for="opt-end">The team wins when</label>
+      <select id="opt-end"><option value="home">everyone is home with all 8</option><option value="quick">the 8th treasure is found</option></select>
+      <details id="relay-box"><summary>Relay (optional): <span id="relay-state"></span></summary>
+        <p class="small">If the phones can't connect directly, a relay server can pass the game between them. Enter the username and password of a TURN relay from Metered (metered.ca). They stay on this phone, and your codes carry them to the other phones.</p>
+        <label for="relay-user">Relay username</label><input type="text" id="relay-user" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label for="relay-pass">Relay password</label><input type="text" id="relay-pass" autocomplete="off" autocapitalize="off" spellcheck="false"></details>
+    </div>
+    <p class="small">Keep this page open and the screen on until the game ends: a phone that locks may drop out.</p>
+    <div class="row"><button class="primary hidden" id="btn-start">Start the expedition</button><button id="btn-lobby-back">Back</button></div>
+  </section>
+</main>
+
+<main id="game" class="hidden">
+  <div id="topbar"><div id="players"></div><div class="tools"><button id="btn-sound" aria-pressed="true">Sound on</button><button id="btn-rules2">Rules</button><button id="btn-quit">Leave</button></div></div>
+  <div id="stage">
+    <div id="board-wrap"><svg id="board" viewBox="0 0 540 662" role="group" aria-label="The jungle map">
+      <g id="g-map"></g><g id="g-live"></g><g id="g-pawns"></g><g id="g-points"></g></svg><div id="reveal" class="hidden" role="status"></div></div>
+    <div id="side">
+      <section id="turn" aria-live="polite"></section>
+      <section id="pack"><h2>Remedies</h2><div id="remedies"></div><p id="pack-tip" class="small"></p></section>
+      <section id="log-box"><h2>Journal</h2><ol id="log"></ol></section>
+    </div>
+  </div>
+</main>
+
+<div id="pause" class="overlay hidden"><div class="panel"><div id="pause-msg"></div><div id="pause-btns"></div><div id="pause-rejoin"></div></div></div>
+<div id="modal" class="overlay hidden" role="dialog" aria-modal="true"><div class="panel" id="modal-body"></div></div>
+<div id="flash" role="status"></div>
+
+<script src="qr/qrcode.js"></script>
+<script src="net.js"></script>
+<script src="map.js"></script>
+<script src="engine.js"></script>
+<script src="art.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
