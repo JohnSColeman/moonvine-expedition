@@ -217,51 +217,80 @@ function renderPause(){
 $("#btn-lobby-back").onclick=()=>{ if(mode==="host"&&net.lobby.length>1&&!confirm("Leave? The other players will be disconnected.")) return; location.reload(); };
 $("#btn-quit").onclick=()=>{ if(!V.over&&!confirm(mode==="host"?"Leave? You can resume this expedition from the start page.":"Leave the expedition?")) return; if(mode==="host"&&V.over){ toAll({t:"bye"}); store.del(HOST_KEY); } setTimeout(()=>location.reload(),100); };
 
-// ================= THE BOARD
-const cx=c=>30+(c%4)*120+60, cy=c=>30+Math.floor(c/4)*120+60, VX=[0,1,0,-1], VY=[-1,0,1,0];
-const SPOT=[[-37,-16],[37,-16],[-37,46],[37,46]];
-const pawnAt=(at,seat)=>at===CAMP?[152+(seat%2)*34, 585+Math.floor(seat/2)*56]:[cx(at)+SPOT[seat][0], cy(at)+SPOT[seat][1]];
-let selRemedy=null, drawnFor=null, walking=null, shownOver=false;
-function drawMap(){
-  const count={temple:0,cave:0};
-  let s=`<defs><clipPath id="tc"><rect width="120" height="120" rx="7"/></clipPath></defs><rect x="22" y="22" width="496" height="496" rx="14" fill="#060d19"/>`;
-  V.tiles.forEach((t,c)=>{ s+=`<svg x="${cx(c)-60}" y="${cy(c)-60}" width="120" height="120" viewBox="0 0 120 120"><g clip-path="url(#tc)">${M.isRoom(t)?ART.room(t,count[t.type]++,c):ART.tile(t,c)}</g></svg>`; });
-  M.exits(V.tiles).forEach(({cell,dir})=>{ s+=`<g transform="translate(${cx(cell)+VX[dir]*74} ${cy(cell)+VY[dir]*74}) rotate(${dir*90})"><rect x="-15" y="-8" width="30" height="15" rx="5" fill="#ffd76b"/><path d="M-6 3L0-4L6 3" stroke="#3a2a08" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>`; });
-  s+=`<rect x="22" y="532" width="496" height="126" rx="14" fill="#1d3036"/><svg x="26" y="548" width="106" height="98" viewBox="0 0 112 104">${ART.tent}</svg>`;
-  $("#g-map").innerHTML=s; $("#g-pawns").innerHTML=V.players.map((p,i)=>`<g class="pawn" id="pawn${i}">${ART.pawn(p.colour)}</g>`).join("");
-}
-const ringed=(x,y,r,col)=>`<circle class="ring" cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${col}" stroke-width="4"/>`;
+// ================= THE BOARD: a close-up of the place where things are happening, and the whole map
+const Z=3, RS={w:300,h:200,ox:149,oy:64}, MS=ART.MAP;
+const rp=(x,y,z)=>[RS.ox+x-y, RS.oy+(x+y)/2-(z||0)], mp=(x,y,z)=>[MS.ox+x-y, MS.oy+(x+y)/2-(z||0)];   // model -> screen
+const DX=[0,1,0,-1], DY=[-1,0,1,0], MSPOT=[[1,15],[15,1],[8,16],[16,8]], CSPOT=[[0,14],[9,12],[18,8],[18,-6]];
+const roomSpot=(at,seat)=>(at===CAMP?ART.CAMPSPOT:ART.SPOT)[seat], mapSpot=(at,seat)=>{ const [x,y]=ART.mid(at), o=(at===CAMP?CSPOT:MSPOT)[seat]; return [x+o[0],y+o[1]]; };
+const TREASURE_SPOT=[[70,18],[92,24],[112,34],[118,56],[20,74],[24,98],[30,118],[120,112]];
+const Q=ART.Q, roomScreen=new Iso.Screen(RS.w,RS.h,RS.ox,RS.oy,Q), mapScreen=new Iso.Screen(MS.w,MS.h,MS.ox,MS.oy,Q);
+let selRemedy=null, drawnFor=null, walking=null, shownOver=false, scenes={}, mapBase=null, mapDirty=true, focusCell=CAMP;
+function drawMap(){ scenes={}; mapBase=ART.mapScene(V.tiles); mapDirty=true;
+  const id=V.id, next=c=>setTimeout(()=>{ if(V.id!==id||c>15) return; sceneOf(c); next(c+1); },60); next(0); }   // build the close-ups ahead of time, a little at a time
+const sceneOf=c=>scenes[c]||(scenes[c]=ART.scene(V.tiles,c,c<0?0:V.rooms.filter(r=>r.kind===V.tiles[c].type).findIndex(r=>r.cell===c)));
+const pts=a=>a.map(p=>p.map(n=>Math.round(n*10)/10).join()).join(" ");
+const diamond=(c,g)=>{ const [x,y]=ART.mid(c), a=c===CAMP?24:18, b=c===CAMP?20:18; return pts([mp(x-a+g,y-b+g),mp(x+a-g,y-b+g),mp(x+a-g,y+b-g),mp(x-a+g,y+b-g)]); };
 const hot=(attrs,label,inner)=>`<g class="hot" role="button" tabindex="0" ${attrs} aria-label="${esc(label)}">${inner}</g>`;
+const label=(x,y,t,bg,fg)=>`<rect x="${x-(t.length*3.4+4)}" y="${y-7}" width="${t.length*6.8+8}" height="13" fill="${bg}"/><text x="${x}" y="${y+3.4}" text-anchor="middle" style="fill:${fg}">${t}</text>`;
 const mine=()=>V&&!V.over&&E.cur(V)===mySeat;
+const doorOnMap=(c,d)=>{ const [x,y]=ART.mid(c); return [x+DX[d]*17,y+DY[d]*17]; };
+const blockHot=(k,card,inner)=>{ const [c,d]=k.split(":").map(Number), can=mine()&&selRemedy&&E.canClear(selRemedy,card); return hot(can?`data-clear="${k}"`:`data-info="${k}"`,`${E.nameOf(card)} blocking the ${E.DIRS[d]} side of ${E.roomAt(V,c).name}`,inner(can)); };
 function drawLive(){
-  let s=""; const me=V.players[mySeat], dest=mine()&&!V.moved&&!V.pending?E.destinations(V,me.at):[];
-  for(let c=0;c<16;c++) if(!dest.includes(c)) s+=`<rect data-point="${c}" x="${cx(c)-60}" y="${cy(c)-60}" width="120" height="120" fill="transparent"/>`;
-  V.rooms.forEach(r=>{ const x=cx(r.cell), y=cy(r.cell); let g="";
-    for(let i=0;i<Math.min(r.left,5);i++) g+=ART.cardBack(x-4+i*2,y+3-i*2);
-    g+=r.left?`<circle cx="${x+16}" cy="${y+18}" r="9.5" fill="#ffd76b"/><text x="${x+16}" y="${y+22.5}" text-anchor="middle" font-size="13" font-weight="700" style="fill:#221a04">${r.left}</text>`:`<text x="${x}" y="${y+5}" text-anchor="middle" font-size="13">empty</text>`;
-    g=`<g pointer-events="none">${g}</g>`;
-    s+=dest.includes(r.cell)?hot(`data-go="${r.cell}"`,`Go to ${r.name}, ${r.left} cards left`,`<rect x="${x-60}" y="${y-60}" width="120" height="120" fill="transparent"/>${ringed(x,y,52,"#ffd76b")}${g}`):g; });
-  const campHot=dest.includes(CAMP);
-  s+=campHot?hot(`data-go="-1"`,"Go back to base camp",`<rect x="22" y="532" width="190" height="126" rx="14" fill="transparent" class="ring" stroke="#ffd76b" stroke-width="4"/>`):`<rect data-point="-1" x="22" y="532" width="190" height="126" fill="transparent"/>`;
-  Object.keys(E.TREASURES).forEach((k,i)=>{ const x=258+(i%4)*68, y=566+Math.floor(i/4)*58, got=V.found.includes("t:"+k);
-    s+=`<rect x="${x-30}" y="${y-26}" width="60" height="52" rx="8" fill="${got?"#f7edcf":"#14242a"}"/>`+(got?`<g><title>${E.TREASURES[k]}</title>${ART.iconAt(k,x,y,44)}</g>`:`<text x="${x}" y="${y+7}" text-anchor="middle" font-size="19" style="fill:#5f7d83">?</text>`); });
-  Object.entries(V.blocks).forEach(([k,card])=>{ const [c,d]=k.split(":").map(Number), x=cx(c)+VX[d]*57, y=cy(c)+VY[d]*57, can=mine()&&selRemedy&&E.canClear(selRemedy,card);
-    s+=hot(can?`data-clear="${k}"`:`data-info="${k}"`,`${E.nameOf(card)} blocking the ${E.DIRS[d]} side of ${E.roomAt(V,c).name}`,`<circle cx="${x}" cy="${y}" r="20" fill="#3b1a35" stroke="#ff7a66" stroke-width="3"/>${ART.iconAt(E.kindOf(card),x,y,29)}${can?ringed(x,y,25,"#7df0d8"):""}`); });
-  if(V.pending&&mine()) V.pending.options.forEach(d=>{ const x=cx(V.pending.cell)+VX[d]*57, y=cy(V.pending.cell)+VY[d]*57;
-    s+=hot(`data-place="${d}"`,`Block the ${E.DIRS[d]} entrance`,`<circle cx="${x}" cy="${y}" r="30" fill="transparent"/><circle cx="${x}" cy="${y}" r="17" fill="#ff7a66" opacity=".55"/>${ringed(x,y,21,"#ff7a66")}`); });
-  $("#g-live").innerHTML=s;
+  let s="", top=""; const me=V.players[mySeat], dest=mine()&&!V.moved&&!V.pending?E.destinations(V,me.at):[];
+  for(const c of [...V.tiles.keys(),CAMP]){ const r=E.roomAt(V,c), go=dest.includes(c);
+    if(go) s+=hot(`data-go="${c}"`,r?`Go to ${r.name}, ${r.left} cards left`:"Go back to base camp",`<polygon points="${diamond(c,0)}" fill="transparent"/><polygon class="ring" points="${diamond(c,1)}" fill="none" stroke="#ffe06b" stroke-width="2.5"/>`);
+    else s+=`<polygon data-point="${c}" points="${diamond(c,0)}" fill="transparent"/>`;
+    if(r){ const [a,b]=ART.mid(c), [x,y]=mp(a+14,b-14,3); top+=`<g pointer-events="none">${label(x,y,r.left?String(r.left):"0",r.left?"#ffe06b":"#333",r.left?"#000":"#aaa")}</g>`; } }
+  M.exits(V.tiles).forEach(({cell,dir})=>{ const [x,y]=ART.mid(cell), q=(k,w)=>mp(x+DX[dir]*k+DY[dir]*w,y+DY[dir]*k+DX[dir]*w,0); s+=`<polygon points="${pts([q(19,-5),q(33,0),q(19,5)])}" fill="#ffe06b" pointer-events="none"/>`; });
+  [["N",72,-9],["E",153,72],["S",72,153],["W",-9,72]].forEach(([t,x,y])=>{ const [a,b]=mp(x,y); top+=`<text class="dir" x="${a}" y="${b+3}" text-anchor="middle">${t}</text>`; });
+  Object.entries(V.blocks).forEach(([k,card])=>{ const [c,d]=k.split(":").map(Number), [x,y]=mp(...doorOnMap(c,d),6); top+=blockHot(k,card,can=>`<circle cx="${x}" cy="${y}" r="10" fill="transparent" stroke="${can?"#6fe8df":"#ff6a5c"}" stroke-width="${can?3:1.5}" class="${can?"ring":""}"/>`); });
+  if(V.pending&&mine()) V.pending.options.forEach(d=>{ const [x,y]=mp(...doorOnMap(V.pending.cell,d),4); top+=hot(`data-place="${d}"`,`Block the ${E.DIRS[d]} entrance`,`<circle cx="${x}" cy="${y}" r="10" fill="#ff6a5c" fill-opacity=".45" stroke="#ff6a5c" stroke-width="2.5" class="ring"/>`); });
+  $("#g-live").innerHTML=s+top; mapDirty=true; drawRoomUI();
 }
-function placePawns(){ V.players.forEach((p,i)=>{ if(walking&&walking.seat===i) return; const g=$("#pawn"+i), [x,y]=pawnAt(p.at,i); g.style.transform=`translate(${x}px,${y}px)`; g.style.opacity=p.gone?0:1; }); }
-const wait=ms=>new Promise(r=>setTimeout(r,ms));
-async function walk(f){
-  const me=walking={seat:f.seat}, g=$("#pawn"+f.seat), off=SPOT[f.seat], put=(x,y)=>{ g.style.transform=`translate(${x}px,${y}px)`; };
-  const edge=(c,d)=>[cx(c)+VX[d]*78, cy(c)+VY[d]*78+14]; let at=f.from;
-  for(const s of f.path){ if(calm()||walking!==me) break;
-    if(at===CAMP){ put(...edge(s.to,s.dir)); await wait(300); if(walking!==me) return; }
-    if(s.to===CAMP){ put(...edge(at,s.dir)); await wait(260); break; }
-    put(cx(s.to)+off[0]*.2, cy(s.to)+off[1]*.2+12); at=s.to; await wait(240); }
-  if(walking===me){ walking=null; placePawns(); }
+// Doorways in the close-up can be tapped too: to place a danger, to clear one, or to ask what clears it.
+function drawRoomUI(){
+  const c=focusCell, r=V&&E.roomAt(V,c); let s="";
+  if(r&&!walking) for(let d=0;d<4;d++) if(M.opens(V.tiles[c].mask,d)){ const [x,y]=rp(...ART.DOOR[d],0), k=E.blockKey(c,d), pick=V.pending&&mine()&&V.pending.cell===c&&V.pending.options.includes(d), area=`<rect x="${x-19}" y="${y-38}" width="38" height="46" fill="transparent"/>`;
+    s+=label(...(d===1?[x+22,y+14]:d===2?[x-22,y+14]:[x,y-62]),E.DIRS[d][0].toUpperCase(),"#000","#f2eddc");
+    if(pick) s+=hot(`data-place="${d}"`,`Block the ${E.DIRS[d]} entrance`,area+`<rect class="ring" x="${x-18}" y="${y-37}" width="36" height="44" fill="#ff6a5c" fill-opacity=".25" stroke="#ff6a5c" stroke-width="2.5"/>`);
+    else if(V.blocks[k]) s+=blockHot(k,V.blocks[k],can=>area+(can?`<rect class="ring" x="${x-18}" y="${y-37}" width="36" height="44" fill="none" stroke="#6fe8df" stroke-width="2.5"/>`:"")); }
+  $("#room-ui").innerHTML=s;
+  const kind=c===CAMP?"camp":r?r.name:"The trail"; $("#place").textContent=c===CAMP?"Base camp":kind;
 }
+function setFocus(c){ if(focusCell!==c){ focusCell=c; drawRoomUI(); } }
+function placePawns(){ if(!walking) setFocus(V.players[E.cur(V)].at); mapDirty=true; }
+// A walk is a list of legs; each leg crosses one square, in the close-up and on the map together.
+function walk(f){
+  if(calm()) return; const legs=[], add=(cell,r0,r1,m0,m1)=>legs.push({cell,r0,r1,m0,m1}), n=f.path.length, seat=f.seat;
+  let at=f.from, r=roomSpot(at,seat), m=mapSpot(at,seat);
+  f.path.forEach((s,i)=>{ const last=i===n-1, d=s.dir;
+    if(at===CAMP){ const gate=[118,64]; add(CAMP,r,gate,m,m); const [x,y]=ART.mid(s.to); m=[x+DX[d]*24,y+DY[d]*24]; r=ART.DOOR[d]; }
+    else { const out=ART.DOOR[d], [x,y]=ART.mid(at), edge=[x+DX[d]*18,y+DY[d]*18]; add(at,r,out,m,edge); m=edge; r=s.to===CAMP?[118,64]:ART.DOOR[M.opposite(d)]; if(s.to===CAMP) m=mapSpot(CAMP,seat); }
+    if(last) add(s.to,r,roomSpot(s.to,seat),m,mapSpot(s.to,seat));
+    else { const room=E.roomAt(V,s.to), mid=room?roomSpot(s.to,seat):[64,64], mm=room?mapSpot(s.to,seat):ART.mid(s.to); if(s.to===CAMP){ r=roomSpot(CAMP,seat); m=mapSpot(CAMP,seat); } else { add(s.to,r,mid,m,mm); r=mid; m=mm; } }
+    at=s.to; });
+  walking={seat,legs,ms:Math.max(130,Math.min(330,3000/legs.length)),start:performance.now()}; setFocus(legs[0].cell); drawRoomUI();
+}
+const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];
+let lastFrame=0;
+function frame(now){
+  requestAnimationFrame(frame); if(!V||!inGame()||!mapBase||now-lastFrame<(walking?30:140)) return; lastFrame=now;
+  let w=null;
+  if(walking){ const k=(now-walking.start)/walking.ms, i=Math.floor(k); if(i>=walking.legs.length){ walking=null; placePawns(); drawRoomUI(); } else { const L=walking.legs[Math.max(0,i)], t=Math.max(0,k-i); setFocus(L.cell); w={seat:walking.seat,r:mix(L.r0,L.r1,t),m:mix(L.m0,L.m1,t),back:L.r1[0]+L.r1[1]<L.r0[0]+L.r0[1],step:Math.floor(now/110)%2}; } }
+  const c=focusCell, beat=calm()?0:Math.floor(now/420)%2, r=E.roomAt(V,c), S=roomScreen; S.copy(sceneOf(c));
+  if(r){ if(r.left) S.put(ART.cards(r.left),64,64,13,Iso.ink("bone"));
+    for(let d=0;d<4;d++){ const card=V.blocks[E.blockKey(c,d)]; if(card){ const k=E.kindOf(card), [x,y]=ART.INDOOR[d]; S.put(ART.sprite(k,Q,d%2===1),x,y,["wasps","mist"].includes(k)?beat*2:k==="vine"||k==="mossback"?beat:0,ART.inkOf(k)); } }
+    if(V.pending&&V.pending.cell===c&&!walking){ const k=E.kindOf(V.pending.card); S.put(ART.sprite(k,Q),64,64,30+beat*2,ART.inkOf(k)); } }
+  else if(c===CAMP){ S.put(ART.flame(beat),82,76,0,Iso.ink("embers")); V.found.forEach(t=>{ const k=E.kindOf(t), [x,y]=TREASURE_SPOT[Object.keys(E.TREASURES).indexOf(k)]; S.put(ART.sprite(k,.65*Q),x,y,0,Iso.ink("treasure")); }); }
+  V.players.forEach((p,i)=>{ if(p.gone) return; if(w&&w.seat===i) S.put(ART.pawn(p.colour,Q,w.back,w.step),w.r[0],w.r[1],w.step,Iso.ink(p.colour)); else if(p.at===c&&!(walking&&walking.seat===i)) S.put(ART.pawn(p.colour,Q),...roomSpot(c,i),0,Iso.ink(p.colour)); });
+  S.show($("#room"),Z);
+  if(mapDirty||walking){ mapDirty=false; const T=mapScreen; T.copy(mapBase);
+    V.rooms.forEach(r=>{ if(r.left&&r.kind==="temple") T.put(ART.cardsSmall(r.left),...ART.mid(r.cell),6,Iso.ink("bone")); });
+    Object.entries(V.blocks).forEach(([k,card])=>{ const [c,d]=k.split(":").map(Number); T.put(ART.sprite(E.kindOf(card),.5*Q,d%2===1),...doorOnMap(c,d),1,ART.inkOf(E.kindOf(card))); });
+    V.players.forEach((p,i)=>{ if(!p.gone) T.put(ART.pawn(p.colour,.5*Q),...(w&&w.seat===i?w.m:mapSpot(p.at,i)),1,Iso.ink(p.colour)); });
+    T.show($("#map"),Z); }
+}
+requestAnimationFrame(frame);
 function act(a){ if(mode==="host") hostApply(mySeat,a); else if(net.link) net.link.send({t:"action",seq:++net.seq,a}); else flash(ERR.lostHost); }
 function useRemedy(id,at){ selRemedy=null; act({type:"remedy",id,at}); }
 function boardTap(e){
@@ -270,8 +299,7 @@ function boardTap(e){
   else if(d.info){ const card=V.blocks[d.info], c=Object.keys(E.REMEDIES).filter(r=>E.canClear(r,card)); flash(`${E.nameOf(card)}: cleared by ${list(c.map(r=>E.REMEDIES[r].name)).replace(" and "," or ")}.`); }
   else if(d.point) act({type:"point",cell:+d.point});
 }
-$("#board").addEventListener("click",boardTap);
-$("#board").addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); boardTap(e); } });
+["#board","#room-ui"].forEach(b=>{ $(b).addEventListener("click",boardTap); $(b).addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); boardTap(e); } }); });
 
 // ================= TURN PANEL
 function render(){
@@ -295,6 +323,7 @@ function render(){
   box.querySelectorAll("[data-place]").forEach(b=>b.onclick=()=>act({type:"place",dir:+b.dataset.place}));
   box.querySelectorAll("[data-cure]").forEach(b=>b.onclick=()=>useRemedy(b.dataset.cure,"pending"));
   const on=(s,fn)=>{ const b=$(s); if(b) b.onclick=fn; }; on("#btn-search",()=>act({type:"search"})); on("#btn-end",()=>act({type:"end"})); on("#btn-result",showResult);
+  $("#found-n").textContent=V.found.length+" of 8"; $("#found").innerHTML=Object.keys(E.TREASURES).map(k=>V.found.includes("t:"+k)?`<li title="${E.TREASURES[k]}">${ART.icon(k)}<span class="sr">${E.TREASURES[k]}</span></li>`:`<li class="no">?</li>`).join("");
   $("#remedies").innerHTML=Object.keys(E.REMEDIES).map(r=>`<button class="rem${selRemedy===r?" sel":""}" data-r="${r}" aria-pressed="${selRemedy===r}" ${V.remedies.includes(r)?"":"disabled"}>${ART.icon(r)}${E.REMEDIES[r].name}</button>`).join("");
   const clears=r=>list(E.REMEDIES[r].clears.map(k=>E.DANGERS[k].name)).replace(" and "," or ");
   const tip=r=>{ $("#pack-tip").textContent=`${E.REMEDIES[r].name} clears a ${clears(r)}.`+(selRemedy===r?(Object.values(V.blocks).some(c=>E.canClear(r,c))?" Tap a glowing danger on the map.":" None of those are blocking the map."):""); };
@@ -317,8 +346,8 @@ function playFx(fx){ for(const f of fx){
   else if(f.k==="remedy"){ reveal("remedy",f.id,E.REMEDIES[f.id].name,`The ${E.nameOf(f.card)} is gone.`); sound("cure"); }
   else if(f.k==="walk") sound("step"); else if(f.k==="over") sound(f.win?"win":"lose");
   else if((f.k==="turn"||f.k==="start")&&mine()&&V.players.length>1){ sound("turn"); try{ if(navigator.vibrate) navigator.vibrate(150); }catch(e){} }
-  else if(f.k==="point"){ const p=V.players[f.seat], x=f.cell===CAMP?116:cx(f.cell), y=f.cell===CAMP?590:cy(f.cell), g=document.createElementNS("http://www.w3.org/2000/svg","g");
-    g.setAttribute("class","point"); g.setAttribute("pointer-events","none"); g.innerHTML=`<circle cx="${x}" cy="${y}" r="40" fill="none" stroke="${ART.HEX[p.colour]}" stroke-width="6"/><rect x="${x-46}" y="${y-60}" width="92" height="22" rx="11" fill="${ART.HEX[p.colour]}"/><text x="${x}" y="${y-44.5}" text-anchor="middle" font-size="13" font-weight="700" style="fill:#10182b">${esc(p.name.length>12?p.name.slice(0,11)+"…":p.name)}</text>`;
+  else if(f.k==="point"){ const p=V.players[f.seat], [x,y]=mp(...ART.mid(f.cell),0), g=document.createElementNS("http://www.w3.org/2000/svg","g");
+    g.setAttribute("class","point"); g.setAttribute("pointer-events","none"); g.innerHTML=`<polygon points="${diamond(f.cell,0)}" fill="none" stroke="${ART.HEX[p.colour]}" stroke-width="3"/>${label(x,y-6,esc(p.name.length>12?p.name.slice(0,11)+"…":p.name),ART.HEX[p.colour],"#000")}`;
     $("#g-points").append(g); setTimeout(()=>g.remove(),2600); }
 } }
 function showResult(){
@@ -358,4 +387,6 @@ document.addEventListener("visibilitychange",()=>{ if(mode&&!(V&&V.over)) keepAw
 
 $("#my-name").value=store.get(NAME_KEY)||"";
 if(store.get(HOST_KEY)) $("#host-resume").classList.remove("hidden");
-$("#title-art").innerHTML=`<svg viewBox="0 0 340 120"><circle cx="170" cy="62" r="52" fill="#ffd76b"/><circle cx="188" cy="50" r="46" fill="#0b1322" opacity=".18"/><path d="M0 104Q60 84 110 100T220 98T340 100V120H0z" fill="#14403f"/><g transform="translate(20 34) scale(.72)">${ART.icon("vine").replace("<svg",'<svg width="100" height="100"')}</g><g transform="translate(258 44) scale(.6)">${ART.icon("mossback").replace("<svg",'<svg width="100" height="100"')}</g>${E.COLOURS.map((c,i)=>`<g transform="translate(${116+i*36} 108) scale(1.25)">${ART.pawn(c)}</g>`).join("")}</svg>`;
+{ const s=new Iso.Screen(250,72,125,60,Q), row=(S,at,z,ink)=>s.put(S,at/2,-at/2,z,ink); s.clear=true;   // the title picture: the team between two of the locals
+  row(ART.sprite("vine",1.5*Q),-92,0,Iso.ink("danger")); row(ART.sprite("mossback",1.5*Q),92,0,Iso.ink("hollow"));
+  E.COLOURS.forEach((c,i)=>row(ART.pawn(c,1.3*Q),-41+i*27,0,Iso.ink(c))); const c=document.createElement("canvas"); s.show(c,Z); $("#title-art").append(c); }

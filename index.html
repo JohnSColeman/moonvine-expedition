@@ -47,10 +47,13 @@
 <main id="game" class="hidden">
   <div id="topbar"><div id="players"></div><div class="tools"><button id="btn-sound" aria-pressed="true">Sound on</button><button id="btn-rules2">Rules</button><button id="btn-quit">Leave</button></div></div>
   <div id="stage">
-    <div id="board-wrap"><svg id="board" viewBox="0 0 540 662" role="group" aria-label="The jungle map">
-      <g id="g-map"></g><g id="g-live"></g><g id="g-pawns"></g><g id="g-points"></g></svg><div id="reveal" class="hidden" role="status"></div></div>
+    <div id="views">
+      <div id="room-wrap"><canvas id="room" aria-hidden="true"></canvas><svg id="room-ui" viewBox="0 0 300 200" role="group" aria-label="Doorways of this room"></svg><p id="place"></p><div id="reveal" class="hidden" role="status"></div></div>
+      <div id="board-wrap"><canvas id="map" aria-hidden="true"></canvas><svg id="board" viewBox="0 0 308 190" role="group" aria-label="The jungle map"><g id="g-live"></g><g id="g-points"></g></svg></div>
+    </div>
     <div id="side">
       <section id="turn" aria-live="polite"></section>
+      <section id="shelf"><h2>Treasures <span id="found-n"></span></h2><ul id="found"></ul></section>
       <section id="pack"><h2>Remedies</h2><div id="remedies"></div><p id="pack-tip" class="small"></p></section>
       <section id="log-box"><h2>Journal</h2><ol id="log"></ol></section>
     </div>
@@ -65,7 +68,8 @@
 <script src="net.js"></script>
 <script src="map.js"></script>
 <script src="engine.js"></script>
-<script src="art.js"></script>
+<script src="iso.js"></script>
+<script src="models.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
