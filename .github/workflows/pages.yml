@@ -1,0 +1,56 @@
+# Publishes both editions to GitHub Pages:
+#   main branch -> https://johnscoleman.github.io/moonvine-expedition/     (flat map)
+#   3D branch   -> https://johnscoleman.github.io/moonvine-expedition/3d/  (isometric)
+# Runs on pushes to main. Pushes to 3D trigger it through workflow_dispatch (see 3D's
+# .github/workflows/notify-pages.yml), so the deployment always runs from main, the only branch
+# GitHub Pages lets deploy by default.
+# Requires Settings -> Pages -> Source: "GitHub Actions".
+name: Publish site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the flat edition (main)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-src
+      - name: Check out the isometric edition (3D)
+        uses: actions/checkout@v4
+        with:
+          ref: 3D
+          path: 3d-src
+      - name: Assemble site
+        run: |
+          mkdir -p _site/3d
+          rsync -a --exclude '.git' --exclude '.github' --exclude 'tests' main-src/ _site/
+          rsync -a --exclude '.git' --exclude '.github' --exclude 'tests' 3d-src/ _site/3d/
+          ls -R _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
