@@ -86,8 +86,9 @@ part('thief',()=>{
     assert.strictEqual(lands((G,a,b)=>{ const [x,y]=pick(a,b); blockCave(G,x,1); G.players[0].at=x.cell; y.pile=['d:mist:0','d:gate:0']; }),w,'a: most dangers beats the rest');
     assert.strictEqual(lands((G,a,b)=>{ const [x,y]=pick(a,b); G.players[0].at=y.cell; y.pile=['d:mist:0','d:gate:0']; }),w,'b: nobody inside beats more cards');
     assert.strictEqual(lands((G,a,b)=>{ const [x]=pick(a,b); x.pile=['d:mist:0','d:gate:0']; }),w,'c: more cards');
-    assert.strictEqual(lands((G,a,b)=>{ const [x,y]=pick(a,b); G.remedies=[]; blockCave(G,y,2); y.pile=[]; }),w,'never a cave that is sealed for good');
+    assert.strictEqual(lands((G,a,b)=>{ const [x,y]=pick(a,b); G.remedies=[]; blockCave(G,x,2); x.pile=[]; }),w,'even a cave that is sealed for good');
     assert.strictEqual(lands((G,a,b)=>{ const [x]=pick(a,b); G.remedies=['mango','pepper']; blockCave(G,x,2); }),w,'a sealed cave the remedies can open is fair game'); }
+  { const G=start(2,4), [a]=caves(G); G.remedies=[]; G.rooms.forEach(r=>r.pile=[]); blockCave(G,a,2); G.walked=true; G.turn=1; E.apply(G,1,{type:'end'},sure); assert(G.over&&!G.over.win,'a treasure hidden out of reach loses the game'); }
   const rnd=rng(5); let first=0, n=0; for(let i=0;i<8000;i++){ const at=lands(()=>{},rnd); if(at>=0){ n++; first+=at===0?1:0; } } assert(Math.abs(first/n-.5)<.05); console.log(`  d: level caves are picked ${(100*first/n).toFixed(0)}% / ${(100-100*first/n).toFixed(0)}%`);
 });
 

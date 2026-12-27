@@ -20,7 +20,7 @@ Walking through another room on the way is allowed. Every generated map starts w
 At the end of each round in which somebody moved, there is a 5% chance per treasure held that one is stolen
 and put at the bottom of a cave's pile. It is never announced. The cave is the one with most dangers at its
 entrances, then one with nobody inside, then the one with more cards, then either. The thief never steals
-once all 8 treasures are held, and never uses a cave if that would make the game impossible to win.
+once all 8 treasures are held. It may use a cave that is sealed for good: not every game can be won.
 
 ## Files
 
