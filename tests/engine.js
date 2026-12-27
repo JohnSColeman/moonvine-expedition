@@ -6,7 +6,7 @@ const rng=s=>()=>{ s|=0; s=s+0x6D2B79F5|0; let t=Math.imul(s^s>>>15,1|s); t=t+Ma
 const team=n=>Array.from({length:n},(_,i)=>({name:'P'+i, colour:E.COLOURS[i]}));
 
 part('maps',()=>{
-const dist={served:{},exits:{},dead:{},stranded:{}}, shapes=new Set(); const t0=Date.now(), MAPS=600; let slow=0;
+const dist={served:{},exits:{},dead:{},stranded:{},joined:{}}, shapes=new Set(); const t0=Date.now(), MAPS=600; let slow=0;
 for(let i=0;i<MAPS;i++) for(const exits of [4,5,6]){
   const t=Date.now(), tiles=M.generate(rng(i*7+exits+1000),{exits}), a=M.assess(tiles); slow=Math.max(slow,Date.now()-t);
   const n={}; tiles.forEach(x=>n[x.type]=(n[x.type]||0)+1);
@@ -19,6 +19,7 @@ for(let i=0;i<MAPS;i++) for(const exits of [4,5,6]){
 }
 console.log('maps', MAPS*3, 'different', shapes.size, 'avg ms', ((Date.now()-t0)/MAPS/3).toFixed(1), 'slowest', slow, JSON.stringify(dist));
 assert.deepStrictEqual(Object.keys(dist.served),['12'],'every room entrance is joined to a way out');
+assert.deepStrictEqual(Object.keys(dist.joined),['4'],'all rooms are joined without leaving the map');
 });
 
 part('rules',()=>{
@@ -48,6 +49,18 @@ const setUp=(cards,opts)=>{ const G=E.newGame(team(2),opts,rng(3)); G.order=[0,1
   for(const quick of [true,false]){ const {G,r}=setUp(['t:frog'],{quick}); G.found=E.deck().filter(E.isTreasure).filter(c=>c!=='t:frog'); G.rooms.forEach(x=>{ if(x!==r) x.pile=[]; });
     E.apply(G,0,{type:'move',to:r.cell}); E.apply(G,0,{type:'search'}); assert.strictEqual(!!G.over,quick);
     if(!quick){ E.apply(G,0,{type:'end'}); assert(!G.over); E.apply(G,1,{type:'end'}); E.apply(G,0,{type:'move',to:E.CAMP}); assert(G.over.win); } } }
+{ // once on the map, stay on it: no going home early, and no going round the outside
+  const {G}=setUp(), rooms=G.rooms.map(r=>r.cell), [a,b]=rooms;
+  assert(!E.destinations(G,E.CAMP).includes(E.CAMP)); assert.deepStrictEqual(E.destinations(G,E.CAMP).sort(),rooms.slice().sort(),'any room from camp');
+  E.apply(G,0,{type:'move',to:a}); E.apply(G,0,{type:'end'}); E.apply(G,1,{type:'end'});
+  assert(!E.destinations(G,a).includes(E.CAMP)); assert(/until all 8/.test(E.apply(G,0,{type:'move',to:E.CAMP}).err)); assert.strictEqual(G.players[0].at,a);
+  for(const x of rooms) for(const y of rooms) if(x!==y) assert(!E.route(G,x,y).some(s=>s.to===E.CAMP),'routes stay on the map');
+  // two halves that join only outside the map: the left and right columns of a hand-made jungle
+  const T=(type,rot)=>({type,rot,mask:M.maskOf(type,rot)}), v=()=>T('straight',0), t=Array.from({length:16},v); [0,5,10,15].forEach((c,i)=>t[c]=T(i%3?'temple':'cave',i%3?0:i?3:1));
+  const H=E.newGame(team(2),{}); H.order=[0,1]; H.tiles=t; H.rooms.forEach((r,i)=>{ r.cell=[0,5,10,15][i]; r.kind=t[r.cell].type; r.pile=[]; }); H.players[0].at=5;
+  assert(E.walks(H,5).has(E.CAMP) && E.walks(H,E.CAMP).has(10)); assert(!E.walks(H,5).has(10)); assert.strictEqual(E.route(H,5,10),null); assert(!E.apply(H,0,{type:'move',to:10}).ok,'no way round the outside');
+  H.remedies=[]; H.rooms[2].pile=['t:frog']; assert(E.hopeful(H),'the explorer still at camp can fetch it'); H.players[1].at=5; assert(!E.hopeful(H),'nobody can reach it'); H.rooms[2].pile=[]; H.rooms[1].pile=['t:frog']; assert(E.hopeful(H));
+  H.rooms[2].pile=['t:bell']; H.players=[{name:'x',at:E.CAMP}]; assert(!E.hopeful(H),'one explorer cannot enter both halves'); }
 { const {G,r}=setUp(['d:gate:0']); E.apply(G,0,{type:'move',to:r.cell}); E.apply(G,0,{type:'search'});
   assert(!E.apply(G,0,{type:'drop',seat:0}).ok); assert(E.apply(G,-1,{type:'drop',seat:0}).ok); assert(!G.pending && E.cur(G)===1); E.apply(G,1,{type:'end'}); assert.strictEqual(E.cur(G),1); }
 

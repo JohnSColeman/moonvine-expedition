@@ -6,7 +6,7 @@
    ===================================================================== */
 "use strict";
 const NET=HotNet, E=MoonEngine, M=MoonMap, ART=MoonArt, CAMP=E.CAMP;
-const APP="moonvine", APP_VERSION="1";     // host and guests must match
+const APP="moonvine", APP_VERSION="2";     // host and guests must match
 const HOST_KEY="moonvine-3d-host", CLIENT_KEY="moonvine-client", NAME_KEY="moonvine-name", RELAY_KEY="moonvine-relay", HOTPRESS_RELAY_KEY="hotpress-p2p-relay", SOUND_KEY="moonvine-sound";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -313,7 +313,7 @@ function render(){
     h=`<div class="danger-row">${ART.icon(k)}<div><h2>${E.nameOf(card)}!</h2><p>${me?`Choose an entrance for it to block${cures.length?", or use a remedy on it now":". Nothing left in the pack will stop it"}.`:`${esc(who.name)} is choosing which entrance it blocks. Tap the map to suggest one.`}</p></div></div>`;
     if(me) h+=`<div class="go">${V.pending.options.map(d=>`<button data-place="${d}">Block the ${E.DIRS[d]} entrance</button>`).join("")}${cures.map(r=>`<button class="primary" data-cure="${r}">Use ${E.REMEDIES[r].name}</button>`).join("")}</div>`; }
   else if(me){ const can=room&&room.left&&!V.searched, dest=V.moved?[]:E.destinations(V,who.at);
-    h=`<h2>${V.players.length>1?"Your turn, "+esc(who.name):"Turn "+V.turnNo}</h2><p>${!left?(who.at===CAMP?"You're safe at camp. Wait for the others.":"All 8 treasures found. Get back to camp!"):can?`You're at ${room.name}. Turn over a card?`:V.searched?(V.moved?"You've moved and searched. End your turn.":"You can still move, or end your turn."):V.moved?"Nothing to search here. End your turn.":"Move to a room, then turn over a card."}</p><div class="go">`;
+    h=`<h2>${V.players.length>1?"Your turn, "+esc(who.name):"Turn "+V.turnNo}</h2><p>${!left?(who.at===CAMP?"You're safe at camp. Wait for the others.":"All 8 treasures found. Get back to camp!"):can?`You're at ${room.name}. Turn over a card?`:V.searched?(V.moved?"You've moved and searched. End your turn.":dest.length?"You can still move, or end your turn.":"No open trail leads to another room. Use a remedy, or end your turn."):V.moved?"Nothing to search here. End your turn.":dest.length?"Move to a room, then turn over a card.":"No open trail leads to another room. Use a remedy, or end your turn."}</p><div class="go">`;
     if(can) h+=`<button class="primary wide" id="btn-search">Turn over a card <small>${room.left} left at ${room.name}</small></button>`;
     dest.forEach(c=>{ const r=E.roomAt(V,c); h+=`<button data-go="${c}">${r?r.name:"Base camp"}<small>${r?(r.left?r.left+(r.left>1?" cards":" card"):"empty")+", "+E.openEntrances(V,c).length+" open":"everyone meets here"}</small></button>`; });
     h+=`<button class="wide ${can?"":V.moved||V.searched?"primary":""}" id="btn-end">End turn</button></div>`; }
@@ -353,7 +353,7 @@ function playFx(fx){ for(const f of fx){
 function showResult(){
   if(!V.over) return; const win=V.over.win, stuck=(V.over.stuck||[]).map(i=>i===mySeat?"you":V.players[i].name), lost=V.rooms.flatMap(r=>(r.pile||[]).filter(E.isTreasure).map(c=>({c,r})));
   const icons=a=>`<div class="cards">${a.map(c=>`<div>${ART.icon(E.kindOf(c))}${E.nameOf(c)}</div>`).join("")}</div>`;
-  openModal(`<h2>${win?"Expedition complete!":"The jungle wins"}</h2><p>${win?`All 8 treasures recovered in ${V.turnNo} turns.`:stuck.length?`The way out is sealed for ${esc(list(stuck))}, and no remedy left in the pack can open it.`:"A room that still hides treasure is sealed, and no remedy left in the pack can open it."}</p>
+  openModal(`<h2>${win?"Expedition complete!":"The jungle wins"}</h2><p>${win?`All 8 treasures recovered in ${V.turnNo} turns.`:stuck.length?`The way out is sealed for ${esc(list(stuck))}, and no remedy left in the pack can open it.`:"Nobody can reach a room that still hides treasure, and no remedy left in the pack can open the way."}</p>
     ${V.found.length?`<h3>Recovered</h3>${icons(V.found)}`:""}${lost.length?`<h3>Left behind</h3>${icons(lost.map(x=>x.c))}`:""}
     <div class="row">${mode==="host"?`<button class="primary" id="btn-again">New expedition, same team</button>`:""}<button id="btn-close">Look at the map</button></div>${mode==="guest"?`<p class="small">The host can start another expedition with the same team.</p>`:""}`);
   $("#btn-close").onclick=closeModal; const a=$("#btn-again"); if(a) a.onclick=()=>{ closeModal(); playAgain(); };
@@ -361,13 +361,13 @@ function showResult(){
 function showRules(){
   const row=o=>`<div class="cards">${Object.entries(o).map(([k,d])=>`<div>${ART.icon(k)}${d.name||d}${d.n>1?" × "+d.n:""}</div>`).join("")}</div>`;
   openModal(`<h2>How to play</h2><p>You're one team. Find all 8 treasures and bring everyone back to base camp. You win or lose together.</p>
-  <h3>The map</h3><p>Two caves and two temples lie among the trails. Each cave hides 4 cards and each temple 5: the 8 treasures and 10 dangers, shuffled. Yellow arrows mark the ways in and out.</p>
-  <h3>On your turn</h3><ul><li><b>Move</b> once, to any room you can reach, or to camp.</li><li><b>Turn over one card</b> in the room you're in, before or after moving.</li><li><b>Use remedies</b> whenever you like, on any danger on the map.</li><li>Then <b>End turn</b>.</li></ul>
+  <h3>The map</h3><p>Two caves and two temples lie among the trails. Each cave hides 4 cards and each temple 5: the 8 treasures and 10 dangers, shuffled. Yellow arrows mark the ways in and out. You can enter by any of them, but once you're on the map you stay on it until all 8 treasures are found. Then everyone heads back to camp.</p>
+  <h3>On your turn</h3><ul><li><b>Move</b> once, to any room you can reach by an open trail across the map. You can't go round the outside.</li><li><b>Turn over one card</b> in the room you're in, before or after moving.</li><li><b>Use remedies</b> whenever you like, on any danger on the map.</li><li>Then <b>End turn</b>.</li></ul>
   <h3>Cards</h3><ul><li>A <b>treasure</b> goes straight to camp.</li><li>A <b>danger</b> blocks an open entrance of that room, and you choose which. Nobody can pass it. Or stop it at once with a remedy that works on it.</li></ul>
   <h3>Remedies: the team shares them, and each works once</h3><ul>${Object.values(E.REMEDIES).map(r=>`<li><b>${r.name}</b>: ${list(r.clears.map(k=>E.DANGERS[k].name)).replace(" and "," or ")}</li>`).join("")}</ul>
   <h3>Dangers</h3>${row(E.DANGERS)}<h3>Treasures</h3>${row(E.TREASURES)}
   <h3>The sneaky thief</h3><p>While you're out exploring, a thief may slip into camp and hide one of your treasures at the bottom of a cave's cards. The more treasures you have, the likelier it is, and nobody will tell you. Keep an eye on your treasures! Once all 8 are at camp, they're safe.</p>
-  <h3>Losing</h3><p>The game is lost if an explorer, or a room that still hides treasure, is sealed off and the remedies left can't open the way.</p>
+  <h3>Losing</h3><p>The game is lost if an explorer has no way out, or nobody can reach a room that still hides treasure, and the remedies left can't open the way. Dangers can cut the map in two, so choose carefully what they block.</p>
   <h3>Playing together</h3><p>When it isn't your turn, tap the map to point something out to everyone.</p><div class="row"><button class="primary" id="btn-close">Close</button></div>`);
   $("#modal").scrollTop=0; $("#btn-close").onclick=closeModal;
 }

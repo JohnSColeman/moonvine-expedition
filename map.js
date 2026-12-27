@@ -10,8 +10,10 @@
    generate() starts from a random deal and improves it by swapping and turning tiles until:
      1. every room entrance (12 in all) has a trail leading from it to an edge of the map,
         without going through another room;
-     2. the number of ways in and out is what was asked for;
-     3. few trails run into solid jungle or stop at the wall of a room.
+     2. every room can be reached from every other without leaving the map (sometimes by way of
+        another room);
+     3. the number of ways in and out is what was asked for;
+     4. few trails run into solid jungle or stop at the wall of a room.
    Works in the browser as window.MoonMap and in Node.
    ===================================================================== */
 (function(root){
@@ -51,12 +53,16 @@ M.assess = function(tiles){
   }
   while(queue.length){ const c=queue.pop();
     for(let d=0;d<4;d++){ const n=NEXT[c][d]; if(n<0 || seen.has(n) || M.isRoom(tiles[n]) || !M.linked(tiles,c,d)) continue; seen.add(n); queue.push(n); } }
+  // rooms that can be reached from the first one without leaving the map (other rooms may be on the way)
+  const rooms=cells.filter(c=>M.isRoom(tiles[c])), met=new Set([rooms[0]]), q=[rooms[0]];
+  while(q.length){ const at=q.pop(); for(let d=0;d<4;d++){ const n=NEXT[at][d]; if(n>=0 && !met.has(n) && M.linked(tiles,at,d)){ met.add(n); q.push(n); } } }
+  const joined=rooms.filter(c=>met.has(c)).length;
   const stranded=cells.filter(c=>!M.isRoom(tiles[c]) && !seen.has(c)).length;
   for(const c of cells) if(M.isRoom(tiles[c])) for(let d=0;d<4;d++) if(M.opens(tiles[c].mask,d)){
     entrances++; if(M.linked(tiles,c,d) && seen.has(NEXT[c][d])) served++; }
-  return {entrances, served, exits, exitSides:sides.size, dead, stranded};
+  return {entrances, served, exits, exitSides:sides.size, dead, stranded, joined};
 };
-const scoreOf = (a, wantExits) => a.served*100 - Math.abs(a.exits-wantExits)*12 - a.dead*5 - a.stranded*20 + a.exitSides*4;
+const scoreOf = (a, wantExits) => a.served*100 - Math.abs(a.exits-wantExits)*12 - a.dead*5 - a.stranded*20 - (4-a.joined)*150 + a.exitSides*4;
 
 // rnd() gives numbers in [0,1). opts.exits: how many ways in and out to aim for.
 M.generate = function(rnd, opts){
@@ -82,7 +88,7 @@ M.generate = function(rnd, opts){
     }
     if(!best || score>best.score) best={tiles, score};
     const a=M.assess(best.tiles);
-    if(a.served===a.entrances && a.exits===want && !a.stranded && a.dead<=4) break;
+    if(a.served===a.entrances && a.exits===want && !a.stranded && a.joined===4 && a.dead<=4) break;
   }
   return best.tiles;
 };
