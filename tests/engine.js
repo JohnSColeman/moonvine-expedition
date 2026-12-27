@@ -1,5 +1,5 @@
 // Map, rules and whole-game tests. With no argument it runs every part; the parts are independent,
-// so they can run side by side:  node tests/engine.js maps | rules | bot | random
+// so they can run side by side:  node tests/engine.js maps | rules | thief | bot | random
 const assert=require('assert'), M=require('../map.js'), E=require('../engine.js'), bot=require('./bot.js');
 const PART=process.argv[2], part=(name,fn)=>{ if(!PART || PART===name){ fn(); console.log(name+': passed'); } };
 const rng=s=>()=>{ s|=0; s=s+0x6D2B79F5|0; let t=Math.imul(s^s>>>15,1|s); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
@@ -53,12 +53,38 @@ const setUp=(cards,opts)=>{ const G=E.newGame(team(2),opts,rng(3)); G.order=[0,1
 
 });
 
+part('thief',()=>{
+  const T=E.deck().filter(E.isTreasure), blockCave=(G,r,n)=>[0,1,2,3].filter(d=>M.linked(G.tiles,r.cell,d)).slice(0,n).forEach((d,i)=>{ G.blocks[r.cell+':'+d]='d:vine:'+i; });
+  const fresh={}, start=(n,held)=>{ const G=JSON.parse(fresh[n]=fresh[n]||JSON.stringify(E.newGame(team(n),{},rng(7)))); /* one map, copied */ G.order=G.order.map((_,i)=>i); G.found=T.slice(0,held); G.rooms.forEach(r=>r.pile=r.pile.filter(c=>!G.found.includes(c))); return G; };
+  const caves=G=>G.rooms.filter(r=>r.kind==='cave'), temple=G=>G.rooms.find(r=>r.kind==='temple').cell, sure=()=>0;
+  const round=(G,rnd,walk)=>G.players.forEach((_,i)=>{ if(walk&&i===0) assert(E.apply(G,i,{type:'move',to:G.players[i].at===E.CAMP?temple(G):E.CAMP},rnd).ok); assert(E.apply(G,i,{type:'end'},rnd).ok); });
+  // the chance: 5% for each treasure held, none at 0 or 8
+  for(const held of [0,1,4,7,8]){ const rnd=rng(held+1), N=6000; let hits=0; for(let i=0;i<N;i++){ const G=start(1,held); G.opts.quick=false; round(G,rnd,true); if(G.found.length<held){ hits++; assert.strictEqual(G.found.length,held-1); } }
+    const want=held===8?0:held*.05; assert(Math.abs(hits/N-want)<.02,`${held} held: ${hits/N}`); console.log(`  ${held} held: stolen in ${(100*hits/N).toFixed(1)}% of rounds (expected ${(100*want).toFixed(0)}%)`); }
+  { // only when the round ends, once, only if somebody moved, and in silence
+    const G=start(3,5); const before=G.log.length; E.apply(G,0,{type:'move',to:temple(G)},sure); E.apply(G,0,{type:'end'},sure); E.apply(G,1,{type:'end'},sure); assert.strictEqual(G.found.length,5,'not before everyone has acted');
+    const r=E.apply(G,2,{type:'end'},sure); assert.strictEqual(G.found.length,4,'one at the end of the round'); assert.deepStrictEqual(r.fx.map(f=>f.k),['turn']); assert.strictEqual(G.log.length,before+1,'only the walk is in the journal');
+    round(G,sure,false); assert.strictEqual(G.found.length,4,'nobody moved, no thief');
+    const v=E.viewFor(G); assert(!JSON.stringify(v).includes('"pile"')); assert(!/thief|stolen/i.test(JSON.stringify(v)),'nothing gives the thief away'); }
+  { const G=start(3,5); E.apply(G,0,{type:'move',to:temple(G)},sure); E.apply(G,0,{type:'end'},sure); E.apply(G,-1,{type:'drop',seat:2},sure); E.apply(G,1,{type:'end'},sure); assert.strictEqual(G.found.length,4,'a round still ends when a player has left'); }
+  // which cave, at the bottom of its pile
+  const lands=(set,rnd)=>{ const G=start(2,4), [a,b]=caves(G); a.pile=['d:mist:0']; b.pile=['d:gate:0']; set(G,a,b); const had=G.found.slice(); G.walked=true; G.turn=1; E.apply(G,1,{type:'end'},rnd||sure); const gone=had.find(c=>!G.found.includes(c)); const at=[a,b].findIndex(r=>r.pile.includes(gone)); if(at>=0) assert.strictEqual([a,b][at].pile.slice(-1)[0],gone); return at; };
+  for(const w of [0,1]){ const pick=(a,b)=>w?[b,a]:[a,b];
+    assert.strictEqual(lands((G,a,b)=>{ const [x,y]=pick(a,b); blockCave(G,x,1); G.players[0].at=x.cell; y.pile=['d:mist:0','d:gate:0']; }),w,'a: most dangers beats the rest');
+    assert.strictEqual(lands((G,a,b)=>{ const [x,y]=pick(a,b); G.players[0].at=y.cell; y.pile=['d:mist:0','d:gate:0']; }),w,'b: nobody inside beats more cards');
+    assert.strictEqual(lands((G,a,b)=>{ const [x]=pick(a,b); x.pile=['d:mist:0','d:gate:0']; }),w,'c: more cards');
+    assert.strictEqual(lands((G,a,b)=>{ const [x,y]=pick(a,b); G.remedies=[]; blockCave(G,y,2); y.pile=[]; }),w,'never a cave that is sealed for good');
+    assert.strictEqual(lands((G,a,b)=>{ const [x]=pick(a,b); G.remedies=['mango','pepper']; blockCave(G,x,2); }),w,'a sealed cave the remedies can open is fair game'); }
+  const rnd=rng(5); let first=0, n=0; for(let i=0;i<8000;i++){ const at=lands(()=>{},rnd); if(at>=0){ n++; first+=at===0?1:0; } } assert(Math.abs(first/n-.5)<.05); console.log(`  d: level caves are picked ${(100*first/n).toFixed(0)}% / ${(100-100*first/n).toFixed(0)}%`);
+});
+
 // ---- whole games: the bot, and random moves. After every move the cards must all be accounted for.
 const all=G=>[...G.rooms.flatMap(r=>r.pile),...Object.values(G.blocks),...G.found,...G.cleared,...(G.pending?[G.pending.card]:[])].sort().join();
 const want=E.deck().sort().join(), firsts=[0,0,0,0];
+let thefts=0;
 const play=(G,next,cap)=>{ let steps=0;
   while(!G.over && steps++<cap){
-    const a=next(G), r=E.apply(G,E.cur(G),a); if(next===bot) assert(r.ok,JSON.stringify([a,r]));
+    const a=next(G), had=G.found.length, r=E.apply(G,E.cur(G),a); if(G.found.length<had) thefts++; if(next===bot) assert(r.ok,JSON.stringify([a,r]));
     assert.strictEqual(all(G),want);
     if(!G.over) assert(!JSON.stringify(E.viewFor(G)).includes('"pile"'),'face-down cards never leave the host');
   }
@@ -68,6 +94,7 @@ part('bot',()=>{
   for(const remedies of [5,3,1]){ let wins=0, turns=0; const N=600;
     for(let g=0;g<N;g++){ const n=1+g%4, G=E.newGame(team(n),{remedies},rng(g*31+remedies)); if(n===4) firsts[E.cur(G)]++;
       assert.strictEqual(G.remedies.length,remedies); play(G,bot,3000); assert(G.over); wins+=G.over.win?1:0; turns+=G.turnNo; }
+    console.log(`  ${(thefts/N).toFixed(2)} thefts a game`); thefts=0;
     console.log(`  ${remedies} remedies: ${N} games, won ${(100*wins/N).toFixed(0)}%, average ${(turns/N).toFixed(1)} turns`); }
   console.log('  first player by seat (4 players):', firsts.join(' ')); assert(firsts.every(n=>n>70),'turn order is random');
 });

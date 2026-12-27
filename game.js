@@ -366,6 +366,7 @@ function showRules(){
   <h3>Cards</h3><ul><li>A <b>treasure</b> goes straight to camp.</li><li>A <b>danger</b> blocks an open entrance of that room, and you choose which. Nobody can pass it. Or stop it at once with a remedy that works on it.</li></ul>
   <h3>Remedies: the team shares them, and each works once</h3><ul>${Object.values(E.REMEDIES).map(r=>`<li><b>${r.name}</b>: ${list(r.clears.map(k=>E.DANGERS[k].name)).replace(" and "," or ")}</li>`).join("")}</ul>
   <h3>Dangers</h3>${row(E.DANGERS)}<h3>Treasures</h3>${row(E.TREASURES)}
+  <h3>The sneaky thief</h3><p>While you're out exploring, a thief may slip into camp and hide one of your treasures at the bottom of a cave's cards. The more treasures you have, the likelier it is, and nobody will tell you. Keep an eye on your treasures! Once all 8 are at camp, they're safe.</p>
   <h3>Losing</h3><p>The game is lost if an explorer, or a room that still hides treasure, is sealed off and the remedies left can't open the way.</p>
   <h3>Playing together</h3><p>When it isn't your turn, tap the map to point something out to everyone.</p><div class="row"><button class="primary" id="btn-close">Close</button></div>`);
   $("#modal").scrollTop=0; $("#btn-close").onclick=closeModal;
