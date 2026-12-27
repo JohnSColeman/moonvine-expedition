@@ -152,10 +152,8 @@ function thief(G, rnd){
   const n=G.found.length;
   if(G.over || !n || n>=8 || rnd()>=n*E.THIEF_CHANCE) return;
   const card=G.found[Math.floor(rnd()*n)];
-  // The thief never makes the game impossible: a cave that can no longer be reached is passed over.
-  const caves=G.rooms.filter(r=>{ if(r.kind!=="cave") return false; r.pile.push(card); const ok=E.hopeful(G); r.pile.pop(); return ok; });
-  if(!caves.length) return;
-  E.thiefCave(G, caves, rnd).pile.push(card); G.found=G.found.filter(c=>c!==card);
+  // Any cave will do, even one that is sealed for good: not every game can be won.
+  E.thiefCave(G, G.rooms.filter(r=>r.kind==="cave"), rnd).pile.push(card); G.found=G.found.filter(c=>c!==card);
 }
 
 function nextTurn(G, fx, rnd){
