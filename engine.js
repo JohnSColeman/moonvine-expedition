@@ -4,6 +4,8 @@
    the move and returns {ok, fx} or {ok:false, err}. Phones only ever see E.viewFor(G): the cards
    still face down in the rooms are counted, never named.
 
+   Camp is only a way in: once on the map, explorers stay on it, and rooms are reached across the map.
+   They can go back to camp when all 8 treasures are found.
    A turn: one move and one search, in either order, then End turn. Remedies can be used at any
    point in your turn. Actions: move {to}, search, place {dir}, remedy {id, at}, end,
    point {cell} (any player, any time: just a marker), drop {seat} (host only).
@@ -76,11 +78,12 @@ function neighbours(G, at, blocks){
   }
   return out;
 }
-// Shortest walks from `from`: Map of place -> {prev, dir}
+// Shortest walks from `from`: Map of place -> {prev, dir}. Camp can be the start or the end of a walk,
+// never a way through.
 E.walks = function(G, from, blocks){
   blocks = blocks || G.blocks;
   const seen=new Map([[from,null]]), queue=[from];
-  while(queue.length){ const at=queue.shift();
+  while(queue.length){ const at=queue.shift(); if(at===CAMP && from!==CAMP) continue;
     for(const n of neighbours(G,at,blocks)) if(!seen.has(n.to)){ seen.set(n.to,{prev:at, dir:n.dir}); queue.push(n.to); } }
   return seen;
 };
@@ -89,18 +92,25 @@ E.route = function(G, from, to){
   const path=[]; for(let at=to; at!==from; at=seen.get(at).prev) path.unshift({to:at, dir:seen.get(at).dir});
   return path;
 };
-// Where a player can go: rooms and camp.
-E.destinations = (G, from) => { const seen=E.walks(G,from); return [CAMP].concat(G.rooms.map(r=>r.cell)).filter(c=>c!==from && seen.has(c)); };
+// Where a player can go: rooms, and camp once every treasure is found.
+E.canGoHome = G => G.found.length===8;
+E.destinations = (G, from) => { const seen=E.walks(G,from); return (E.canGoHome(G)?[CAMP]:[]).concat(G.rooms.map(r=>r.cell)).filter(c=>c!==from && seen.has(c)); };
 // Entrances of a room that lead somewhere and are not blocked
 E.openEntrances = (G, cell) => [0,1,2,3].filter(d=>open(G,cell,d,G.blocks));
 
 // ---------------------------------------------------------------- CAN IT STILL BE DONE?
-// True if some way of spending the remaining remedies joins every explorer, and every room that
-// still hides a treasure, to camp.
+// True if, for some way of spending the remaining remedies, every explorer on the map has a way out and
+// somebody can get to every room that still hides a treasure. Blocked entrances can split the map into
+// parts: a part with treasure needs an explorer in it already, or one still at camp to walk in.
 E.hopeful = function(G){
-  const need=G.players.filter(p=>!p.gone && p.at!==CAMP).map(p=>p.at)
-    .concat(G.rooms.filter(r=>r.pile.some(isTreasure)).map(r=>r.cell));
-  const fine=blocks=>{ const seen=E.walks(G,CAMP,blocks); return need.every(c=>seen.has(c)); };
+  const team=G.players.filter(p=>!p.gone), out=team.filter(p=>p.at!==CAMP).map(p=>p.at), atCamp=team.length-out.length;
+  const hiding=G.rooms.filter(r=>r.pile.some(isTreasure)).map(r=>r.cell);
+  const fine=blocks=>{
+    const reach=new Set(); for(const at of out) if(!reach.has(at)){ const seen=E.walks(G,at,blocks); if(!seen.has(CAMP)) return false; seen.forEach((_,c)=>reach.add(c)); }
+    let spare=atCamp;
+    for(const c of hiding) if(!reach.has(c)){ const seen=E.walks(G,c,blocks); if(!seen.has(CAMP) || !spare--) return false; seen.forEach((_,x)=>reach.add(x)); }
+    return true;
+  };
   const tryFrom=(i, blocks)=>{
     if(fine(blocks)) return true;
     if(i>=G.remedies.length) return false;
@@ -196,7 +206,8 @@ E.apply = function(G, seat, a, rnd){
       if(G.moved) return no("You've already moved this turn.");
       if(a.to!==CAMP && !E.roomAt(G,a.to)) return no("Move to a room or to base camp.");
       if(a.to===me.at) return no("You're already there.");
-      const path=E.route(G,me.at,a.to); if(!path) return no("There's no open way there.");
+      if(a.to===CAMP && !E.canGoHome(G)) return no("Nobody goes back to camp until all 8 treasures are found.");
+      const path=E.route(G,me.at,a.to); if(!path) return no("There's no open way there across the map.");
       fx.push({k:"walk", seat, from:me.at, path}); me.at=a.to; G.moved=true; G.walked=true; say(G,seat,"walked to "+placeName(G,a.to));
       return done();
     }

@@ -9,6 +9,12 @@ There is no build step and no server code. Put the folder on any HTTPS host, suc
 `index.html`. HTTPS is needed for scanning codes with the camera. Opened straight from disk, the game
 works solo, and with others by pasting the text codes.
 
+## Moving
+
+Explorers enter the map from camp by any way in. After that they stay on it: rooms are reached only by open
+trails across the map, never round the outside, until all 8 treasures are found and everyone can go home.
+Walking through another room on the way is allowed. Every generated map starts with all four rooms joined.
+
 ## The sneaky thief
 
 At the end of each round in which somebody moved, there is a 5% chance per treasure held that one is stolen
