@@ -57,7 +57,7 @@ E.newGame = function(players, opts, rnd){
     return {cell:c, kind:t.type, name, pile:deck.splice(0, t.type==="temple"?5:4)}; });
   return {v:1, tiles, rooms, blocks:{}, remedies:pack(opts.remedies, rnd), found:[], cleared:[],
     players:players.map(p=>({name:p.name, colour:p.colour, at:CAMP, gone:false})),
-    order:shuffle(players.map((_,i)=>i), rnd), turn:0, turnNo:1, moved:false, searched:false, pending:null,
+    order:shuffle(players.map((_,i)=>i), rnd), turn:0, turnNo:1, moved:false, searched:false, walked:false, pending:null,
     opts:{quick:!!opts.quick}, log:[], over:null};
 };
 E.cur = G => G.order[G.turn];
@@ -125,11 +125,38 @@ const no = err => ({ok:false, err});
 const say = (G, seat, text) => { G.log.push({seat, text}); if(G.log.length>60) G.log.shift(); };
 const placeName = E.placeName = (G, at) => at===CAMP ? "base camp" : (E.roomAt(G,at)||{name:"the trail"}).name;
 
-function nextTurn(G, fx){
+// ---------------------------------------------------------------- THE SNEAKY THIEF
+// At the end of a round in which somebody walked, a thief may take one treasure from camp: a 5% chance
+// for each treasure the team has, and never once it has all 8. The treasure goes to the bottom of a
+// cave's pile. Nothing is announced: no effect, no journal entry.
+E.THIEF_CHANCE = 0.05;
+// Which of these caves the thief uses: most dangers at its entrances, then nobody inside, then most
+// cards left, then either one at random.
+E.thiefCave = function(G, caves, rnd){
+  const dangers=r=>Object.keys(G.blocks).filter(k=>k.split(":")[0]===String(r.cell)).length;
+  const empty=r=>G.players.some(p=>!p.gone && p.at===r.cell) ? 0 : 1;
+  for(const rank of [dangers, empty, r=>r.pile.length]){ const best=Math.max(...caves.map(rank)); caves=caves.filter(r=>rank(r)===best); }
+  return caves[Math.floor(rnd()*caves.length)];
+};
+function thief(G, rnd){
+  const n=G.found.length;
+  if(G.over || !n || n>=8 || rnd()>=n*E.THIEF_CHANCE) return;
+  const card=G.found[Math.floor(rnd()*n)];
+  // The thief never makes the game impossible: a cave that can no longer be reached is passed over.
+  const caves=G.rooms.filter(r=>{ if(r.kind!=="cave") return false; r.pile.push(card); const ok=E.hopeful(G); r.pile.pop(); return ok; });
+  if(!caves.length) return;
+  E.thiefCave(G, caves, rnd).pile.push(card); G.found=G.found.filter(c=>c!==card);
+}
+
+function nextTurn(G, fx, rnd){
+  const was=G.turn;
   for(let i=0;i<G.order.length;i++){ G.turn=(G.turn+1)%G.order.length; if(!G.players[E.cur(G)].gone) break; }
+  if(G.turn<=was){ if(G.walked) thief(G, rnd); G.walked=false; }   // everyone has had a turn: the round is over
   G.turnNo++; G.moved=false; G.searched=false; fx.push({k:"turn", seat:E.cur(G)});
 }
-E.apply = function(G, seat, a){
+// rnd: random numbers, for tests
+E.apply = function(G, seat, a, rnd){
+  rnd = rnd || Math.random;
   const fx=[], done=()=>{ settle(G,fx); return {ok:true, fx}; };
   if(!a || typeof a!=="object") return no("That move wasn't understood.");
   if(a.type==="point"){
@@ -141,7 +168,7 @@ E.apply = function(G, seat, a){
     const p=G.players[a.seat]; if(seat!==-1 || !p || p.gone) return no("That player can't be dropped.");
     if(E.cur(G)===a.seat && G.pending){ G.blocks[key(G.pending.cell,G.pending.options[0])]=G.pending.card; G.pending=null; }
     p.gone=true; p.at=CAMP; say(G,a.seat,"went home early");
-    if(E.cur(G)===a.seat) nextTurn(G,fx);
+    if(E.cur(G)===a.seat) nextTurn(G,fx,rnd);
     return done();
   }
   if(seat!==E.cur(G)) return no("It isn't your turn.");
@@ -170,7 +197,7 @@ E.apply = function(G, seat, a){
       if(a.to!==CAMP && !E.roomAt(G,a.to)) return no("Move to a room or to base camp.");
       if(a.to===me.at) return no("You're already there.");
       const path=E.route(G,me.at,a.to); if(!path) return no("There's no open way there.");
-      fx.push({k:"walk", seat, from:me.at, path}); me.at=a.to; G.moved=true; say(G,seat,"walked to "+placeName(G,a.to));
+      fx.push({k:"walk", seat, from:me.at, path}); me.at=a.to; G.moved=true; G.walked=true; say(G,seat,"walked to "+placeName(G,a.to));
       return done();
     }
     case "search": {
@@ -188,7 +215,7 @@ E.apply = function(G, seat, a){
       fx.push({k:"card", seat, card});
       return done();
     }
-    case "end": nextTurn(G,fx); return done();
+    case "end": nextTurn(G,fx,rnd); return done();
   }
   return no("That move wasn't understood.");
 };

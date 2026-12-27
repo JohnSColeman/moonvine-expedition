@@ -49,7 +49,12 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     await host.click('#btn-host-resume'); assert.strictEqual(await host.evaluate(()=>JSON.stringify(G)),was);
     await host.click('[data-rj="1"]'); await swap(host,pages[1],'#pause-rejoin','#pause-rejoin'); await pages[1].waitForFunction(()=>net.link); await host.waitForSelector('[data-drop="2"]'); console.log('host resumed the saved game; guest came back');
     await host.click('[data-drop="2"]'); await host.waitForSelector('#pause',{state:'hidden'}); assert(await host.evaluate(()=>G.players[2].gone)); await pages[1].waitForSelector('#pause',{state:'hidden'}); await play(pages.slice(0,2)); assert(await host.evaluate(()=>!!G.over)); console.log('carried on without the third player to the end'); }
-  if(part==='solo'){ const p=await phone(b,0,{width:360,height:740}); await p.fill('#my-name','Robin'); await p.click('#btn-host'); await p.click('#btn-start'); await play([p]); assert(await p.evaluate(()=>!!G.over));
+  if(part==='solo'){ const p=await phone(b,0,{width:360,height:740}); await p.fill('#my-name','Robin'); await p.click('#btn-host'); await p.click('#btn-start');
+    // the thief on screen: a treasure goes, a cave gains a card, and nothing says so
+    const t=await p.evaluate(()=>{ const real=Math.random, card=G.rooms.flatMap(r=>r.pile).find(E.isTreasure); G.rooms.forEach(r=>r.pile=r.pile.filter(c=>c!==card)); G.found=[card]; const cards=()=>V.rooms.reduce((n,r)=>n+r.left,0);
+      act({type:'move',to:G.rooms[0].cell}); const a=[V.found.length,cards()], log=document.querySelector('#log').textContent; Math.random=()=>0; act({type:'end'}); Math.random=real;
+      return {a, b:[V.found.length,cards()], quiet:document.querySelector('#log').textContent===log && document.querySelector('#reveal').classList.contains('hidden') && !document.querySelector('#flash').textContent}; });
+    assert.deepStrictEqual(t.b,[t.a[0]-1,t.a[1]+1]); assert(t.quiet,'the theft is silent'); await play([p]); assert(await p.evaluate(()=>!!G.over));
     for(const w of [320,360,768,1024]){ await p.setViewportSize({width:w,height:740}); assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll at '+w); }
     await p.evaluate(()=>{ closeModal(); showRules(); }); await wait(100); await shot(p,'rules'); console.log('solo game finished; fits 320 to 1024 px'); }
   if(part==='relay'){ const p=await phone(b,0), host=async()=>{ await p.reload(); await p.fill('#my-name','Robin'); await p.click('#btn-host'); };
