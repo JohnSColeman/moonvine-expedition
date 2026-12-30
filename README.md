@@ -1,7 +1,7 @@
 # Moonvine Expedition
 
 A cooperative jungle game for 1 to 4 players, each on their own phone or computer. Find all 8 treasures
-in the caves and temples, survive 10 dangers with 5 remedies, and get everyone back to camp.
+in the caves and temples, survive 10 dangers with 5 remedies, and get everyone still standing back to camp.
 
 ## Run it
 
@@ -14,6 +14,14 @@ works solo, and with others by pasting the text codes.
 Explorers enter the map from camp by any way in. After that they stay on it: rooms are reached only by open
 trails across the map, never round the outside, until all 8 treasures are found and everyone can go home.
 Walking through another room on the way is allowed. Every generated map starts with all four rooms joined.
+
+## Health and traps
+
+Each explorer has 5 health points. Every room starts with three traps: Poison Darts (1), Spiked Pit (2) and
+Falling Boulder (3) in temples; Snake Pit (1), Poisonous Vine (2) and Flaming Funnel (3) in caves. Stopping in
+a room gives one 25% roll; if it hits, one of the traps left there goes off at random and is used up. Walking
+through is safe. An explorer with no health left stays where they fell and their turns are skipped. The rest of
+the team can still win; if nobody is standing, the game is lost.
 
 ## The sneaky thief
 

@@ -5,7 +5,7 @@ module.exports=function choose(G){
   const cures=card=>G.remedies.filter(r=>E.canClear(r,card)).sort((a,b)=>E.REMEDIES[a].clears.length-E.REMEDIES[b].clears.length);
   // how well the team can still get about: explorers with a way out, then rooms with cards somebody can reach
   const worth=blocks=>{ const reach=new Set(); let free=0, size=0;
-    for(const p of G.players) if(!p.gone){ const s=E.walks(G,p.at,blocks); if(s.has(E.CAMP)) free++; size=Math.max(size,s.size); s.forEach((_,c)=>reach.add(c)); }
+    for(const p of G.players) if(E.standing(p)){ const s=E.walks(G,p.at,blocks); if(s.has(E.CAMP)) free++; size=Math.max(size,s.size); s.forEach((_,c)=>reach.add(c)); }
     return free*1000+G.rooms.filter(r=>r.pile.length&&reach.has(r.cell)).length*100+size; };
   const now=worth(G.blocks);
   if(G.pending){
@@ -19,7 +19,8 @@ module.exports=function choose(G){
   best.sort((a,b)=>b.w-a.w); if(best[0] && Math.floor(best[0].w/100)>Math.floor(now/100)) return {type:'remedy', id:best[0].id, at:best[0].at};
   const dest=G.moved?[]:E.destinations(G,me.at);
   if(G.found.length===8) return dest.includes(E.CAMP) ? {type:'move', to:E.CAMP} : {type:'end'};
-  const value=r=>openAt(r.cell)*2-(openAt(r.cell)===1?10:0)+r.pile.length*0.1;
+  // staying put avoids the risk of a trap
+  const value=r=>(r.cell===me.at?2:0)+openAt(r.cell)*2-(openAt(r.cell)===1?10:0)+r.pile.length*0.1;
   if(!G.searched){
     const to=G.rooms.filter(r=>r.pile.length&&(r.cell===me.at||dest.includes(r.cell))).sort((a,b)=>value(b)-value(a))[0];
     if(to) return to.cell===me.at ? {type:'search'} : {type:'move', to:to.cell};
