@@ -17,7 +17,8 @@ Walking through another room on the way is allowed. Every generated map starts w
 
 ## Health and traps
 
-Each explorer has 5 health points. Every room starts with three traps: Poison Darts (1), Spiked Pit (2) and
+Each explorer starts with 10 health points alone, 6 in a team of 2, 5 in a team of 3 and 4 in a team of 4. That
+keeps the chance of being knocked out about the same, because smaller teams visit more rooms each. Every room starts with three traps: Poison Darts (1), Spiked Pit (2) and
 Falling Boulder (3) in temples; Snake Pit (1), Poisonous Vine (2) and Flaming Funnel (3) in caves. Stopping in
 a room gives one 25% roll; if it hits, one of the traps left there goes off at random and is used up. Walking
 through is safe. An explorer with no health left stays where they fell and their turns are skipped. The rest of

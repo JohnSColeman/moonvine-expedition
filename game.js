@@ -6,7 +6,7 @@
    ===================================================================== */
 "use strict";
 const NET=HotNet, E=MoonEngine, M=MoonMap, ART=MoonArt, CAMP=E.CAMP;
-const APP="moonvine", APP_VERSION="3";     // host and guests must match
+const APP="moonvine", APP_VERSION="4";     // host and guests must match
 const HOST_KEY="moonvine-host", CLIENT_KEY="moonvine-client", NAME_KEY="moonvine-name", RELAY_KEY="moonvine-relay", HOTPRESS_RELAY_KEY="hotpress-p2p-relay", SOUND_KEY="moonvine-sound";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -277,13 +277,13 @@ $("#board").addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){ e.
 // While an explorer walks into a trap, their old health is shown until they get there.
 let hurting=null, trapDue=false;
 const HEART="M5 9L1.2 5.2Q-.4 3 1.2 1.4Q3.4-.2 5 2.2Q6.6-.2 8.8 1.4Q10.4 3 8.8 5.2z";
-const hearts=n=>`<svg class="hp" viewBox="0 0 ${E.HEALTH*11} 10" role="img" aria-label="${n} of ${E.HEALTH} health">${Array.from({length:E.HEALTH},(_,i)=>`<path transform="translate(${i*11+.5} 0)" d="${HEART}" class="${i<n?"on":"off"}"/>`).join("")}</svg>`;
+const hearts=n=>`<svg class="hp" viewBox="0 0 ${V.health*11} 10" role="img" aria-label="${n} of ${V.health} health">${Array.from({length:V.health},(_,i)=>`<path transform="translate(${i*11+.5} 0)" d="${HEART}" class="${i<n?"on":"off"}"/>`).join("")}</svg>`;
 const healthOf=i=>hurting&&hurting.seat===i?hurting.was:V.players[i].health;
 const points=n=>n+(n===1?" health point":" health points");
 function afterWalk(fn){ const id=V.id, go=()=>{ if(!V||V.id!==id) return; if(walking) setTimeout(go,60); else fn(); }; go(); }
 function springTrap(f){
   const T=E.TRAPS[f.id], me=f.seat===mySeat, name=V.players[f.seat].name; if(me) trapDue=true;
-  const h=hurting={seat:f.seat,was:Math.min(E.HEALTH,f.health+T.hurt)}; if(f.health===0) h.was=null;
+  const h=hurting={seat:f.seat,was:Math.min(V.health,f.health+T.hurt)}; if(f.health===0) h.was=null;
   afterWalk(()=>{ if(hurting===h) hurting=null; render(); sound("trap");
     if(!me){ reveal("danger",f.id,T.name,`${esc(name)} loses ${points(T.hurt)}${f.health?`, ${f.health} left`:" and is knocked out"}.`); return; }
     try{ if(navigator.vibrate) navigator.vibrate([80,60,160]); }catch(e){}
@@ -309,7 +309,7 @@ function render(){
     h+=`<button class="wide ${can?"":V.moved||V.searched?"primary":""}" id="btn-end">End turn</button></div>`; }
   else h=`<h2>${esc(who.name)}'s turn</h2><p>${left?left+(left>1?" treasures":" treasure")+" still to find.":"All 8 treasures found. Everyone back to camp!"} Tap the map to point something out.</p>`;
   const my=V.players[mySeat], hp=my?healthOf(mySeat):0;
-  if(my&&!V.over) h+=`<p class="my-hp"><b>Your health</b> ${hearts(hp)} ${hp?`${hp} of ${E.HEALTH}`:"Knocked out: your turns are skipped"}</p>`;
+  if(my&&!V.over) h+=`<p class="my-hp"><b>Your health</b> ${hearts(hp)} ${hp?`${hp} of ${V.health}`:"Knocked out: your turns are skipped"}</p>`;
   box.innerHTML=h; box.classList.toggle("mine",me);
   box.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>act({type:"move",to:+b.dataset.go}));
   box.querySelectorAll("[data-place]").forEach(b=>b.onclick=()=>act({type:"place",dir:+b.dataset.place}));
@@ -360,7 +360,7 @@ function showRules(){
   <h3>Cards</h3><ul><li>A <b>treasure</b> goes straight to camp.</li><li>A <b>danger</b> blocks an open entrance of that room, and you choose which. Nobody can pass it. Or stop it at once with a remedy that works on it.</li></ul>
   <h3>Remedies: the team shares them, and each works once</h3><ul>${Object.values(E.REMEDIES).map(r=>`<li><b>${r.name}</b>: ${list(r.clears.map(k=>E.DANGERS[k].name)).replace(" and "," or ")}</li>`).join("")}</ul>
   <h3>Dangers</h3>${row(E.DANGERS)}<h3>Treasures</h3>${row(E.TREASURES)}
-  <h3>Health and traps</h3><p>Every explorer has ${E.HEALTH} health points, and there's no way to get them back. Each room hides three traps. Whenever you stop in a room there's a 1 in 4 chance of setting one off, picked at random from those left. Walking through is safe, and a trap works only once.</p>
+  <h3>Health and traps</h3><p>How much health each explorer starts with depends on the size of the team: ${E.HEALTH.map((h,i)=>`${h} points ${i?`with ${i+1} players`:"if you play alone"}`).join(", ")}. Smaller teams get more because each explorer visits more rooms. There's no way to get it back. Each room hides three traps. Whenever you stop in a room there's a 1 in 4 chance of setting one off, picked at random from those left. Walking through is safe, and a trap works only once.</p>
   <h4>In temples</h4>${traps("temple")}<h4>In caves</h4>${traps("cave")}
   <p>With no health left you're knocked out. You stay where you fell and your turns are skipped, but the team can still win without you.</p>
   <h3>The sneaky thief</h3><p>While you're out exploring, a thief may slip into camp and hide one of your treasures at the bottom of a cave's cards. The more treasures you have, the likelier it is, and nobody will tell you. Keep an eye on your treasures! Once all 8 are at camp, they're safe.</p>

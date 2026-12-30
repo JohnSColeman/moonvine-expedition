@@ -1,5 +1,5 @@
 // Map, rules and whole-game tests. With no argument it runs every part; the parts are independent,
-// so they can run side by side:  node tests/engine.js maps | rules | thief | traps | bot | random
+// so they can run side by side:  node tests/engine.js maps | rules | thief | traps | balance | bot | random
 const assert=require('assert'), M=require('../map.js'), E=require('../engine.js'), bot=require('./bot.js');
 const PART=process.argv[2], part=(name,fn)=>{ if(!PART || PART===name){ fn(); console.log(name+': passed'); } };
 const rng=s=>()=>{ s|=0; s=s+0x6D2B79F5|0; let t=Math.imul(s^s>>>15,1|s); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; };
@@ -95,19 +95,19 @@ part('thief',()=>{
 part('traps',()=>{
   const start=n=>{ const G=E.newGame(team(n),{},rng(11)); G.order=G.order.map((_,i)=>i); return G; }, kind=(G,k)=>G.rooms.find(r=>r.kind===k), dice=(...v)=>()=>v.length?v.shift():.99, sure=()=>0, never=()=>.99;
   const names={temple:{darts:1,spikes:2,boulder:3},cave:{snakes:1,thorns:2,flame:3}};
-  { const G=start(4); assert(G.players.every(p=>p.health===5)); G.rooms.forEach(r=>assert.deepStrictEqual(r.traps,Object.keys(names[r.kind])));
+  { const G=start(4); [10,6,5,4].forEach((h,i)=>{ const g=E.newGame(team(i+1)); assert.strictEqual(g.health,h); assert(g.players.every(p=>p.health===h)); assert.strictEqual(E.viewFor(g).health,h); }); G.rooms.forEach(r=>assert.deepStrictEqual(r.traps,Object.keys(names[r.kind])));
     for(const k in E.TRAPS) assert.strictEqual(E.TRAPS[k].hurt,names[E.TRAPS[k].room][k]); }
   // each trap: right damage, used up, one per entry, in the journal; the turn goes on
   const fresh=JSON.stringify(start(2)), copy=()=>JSON.parse(fresh);
   for(const k in names) Object.keys(names[k]).forEach((id,i)=>{ const G=copy(), r=kind(G,k), x=E.apply(G,0,{type:'move',to:r.cell},dice(.2499,(i+.5)/3));
-    assert.deepStrictEqual(x.fx.map(f=>f.k),['walk','trap']); assert.deepStrictEqual(x.fx[1],{k:'trap',seat:0,id,health:5-names[k][id]}); assert.strictEqual(G.players[0].health,5-names[k][id]); assert.strictEqual(G.players[1].health,5);
+    assert.deepStrictEqual(x.fx.map(f=>f.k),['walk','trap']); assert.deepStrictEqual(x.fx[1],{k:'trap',seat:0,id,health:6-names[k][id]}); assert.strictEqual(G.players[0].health,6-names[k][id]); assert.strictEqual(G.players[1].health,6);
     assert(!r.traps.includes(id)&&r.traps.length===2); assert(G.log[G.log.length-1].text.includes(E.TRAPS[id].name)); assert.strictEqual(E.cur(G),0); assert(E.apply(G,0,{type:'search'}).ok); });
-  { const G=copy(); E.apply(G,0,{type:'move',to:G.rooms[0].cell},dice(.25)); assert.strictEqual(G.players[0].health,5,'25% exactly is a miss'); }
+  { const G=copy(); E.apply(G,0,{type:'move',to:G.rooms[0].cell},dice(.25)); assert.strictEqual(G.players[0].health,6,'25% exactly is a miss'); }
   { // how often, and which: 25% in all, each trap equally
     const rnd=rng(77), n={}, N=12000; for(let i=0;i<N;i++){ const G=copy(), x=E.apply(G,0,{type:'move',to:kind(G,'cave').cell},rnd), t=x.fx.find(f=>f.k==='trap'); if(t) n[t.id]=(n[t.id]||0)+1; }
     const all=Object.values(n).reduce((a,b)=>a+b); assert(Math.abs(all/N-.25)<.015); assert(Object.values(n).length===3&&Object.values(n).every(v=>Math.abs(v/all-1/3)<.04)); console.log(`  a trap went off on ${(100*all/N).toFixed(1)}% of entries`, JSON.stringify(n)); }
   { // only where they stop: walking through a room is safe. And three entries use up three traps for good.
-    let through=0; for(let s=0;s<60&&!through;s++){ const G=E.newGame(team(1),{},rng(s)); for(const a of G.rooms) for(const b of G.rooms) if(a!==b&&!through&&E.route(G,a.cell,b.cell).slice(0,-1).some(p=>E.roomAt(G,p.to))){ through=1; G.players[0].at=a.cell; b.traps=[]; E.apply(G,0,{type:'move',to:b.cell},sure); assert.strictEqual(G.players[0].health,5); assert(G.rooms.every(r=>r===b||r.traps.length===3)); } } assert(through);
+    let through=0; for(let s=0;s<60&&!through;s++){ const G=E.newGame(team(1),{},rng(s)); for(const a of G.rooms) for(const b of G.rooms) if(a!==b&&!through&&E.route(G,a.cell,b.cell).slice(0,-1).some(p=>E.roomAt(G,p.to))){ through=1; G.players[0].at=a.cell; b.traps=[]; E.apply(G,0,{type:'move',to:b.cell},sure); assert.strictEqual(G.players[0].health,10); assert(G.rooms.every(r=>r===b||r.traps.length===3)); } } assert(through);
     const G=start(3), r=kind(G,'temple'); [0,1,2].forEach(i=>{ E.apply(G,i,{type:'move',to:r.cell},sure); E.apply(G,i,{type:'end'},never); }); assert.deepStrictEqual(r.traps,[]); assert.deepStrictEqual(G.players.map(p=>p.health),[4,3,2]); G.players[0].at=E.CAMP; assert.deepStrictEqual(E.apply(G,0,{type:'move',to:r.cell},sure).fx.map(f=>f.k),['walk'],'nothing left to go off'); }
   { // knocked out: health stops at 0, turn passes at once, later turns are skipped, they stay put, and may still point
     const G=start(3), r=kind(G,'cave'); G.players[1].health=1; E.apply(G,0,{type:'end'},never); const x=E.apply(G,1,{type:'move',to:r.cell},dice(0,.99)); assert.deepStrictEqual(x.fx.map(f=>f.k),['walk','trap','turn']); assert.strictEqual(G.players[1].health,0); assert.strictEqual(E.cur(G),2); assert(!G.moved&&!G.searched);
@@ -118,6 +118,14 @@ part('traps',()=>{
     const G=start(2); G.rooms.forEach(q=>q.pile=q.pile.filter(c=>c!=='t:frog')); G.found=['t:frog']; G.players[1].health=1; E.apply(G,0,{type:'end'},never); E.apply(G,1,{type:'move',to:G.rooms[0].cell},sure); assert.strictEqual(E.cur(G),0); assert.strictEqual(G.found.length,0); }
   { const G=start(2); G.players[0].health=0; G.players[1].health=1; G.turn=1; E.apply(G,1,{type:'move',to:G.rooms[0].cell},sure); assert.deepStrictEqual(G.over,{win:false,down:true}); }
   { const G=start(2); G.players[0].health=0; G.turn=1; E.apply(G,-1,{type:'drop',seat:1}); assert(G.over&&G.over.down,'the last one standing goes home'); }
+});
+
+// Traps should be about as deadly for each explorer whatever the size of the team. Players who sometimes
+// stay put and sometimes roam; one team size only:  node tests/engine.js balance 2
+part('balance',()=>{ const only=+process.argv[3], N=400;
+  for(const n of only?[only]:[1,2,3,4]){ let down=0, wins=0; for(let g=0;g<N;g++) for(const remedies of [5,3,1]){ const r=rng(g*41+remedies*1e5+n*1e7), G=E.newGame(team(n),{remedies},r); let turn=0, stay=2, steps=0;
+      while(!G.over && steps++<1500){ if(G.turnNo!==turn){ turn=G.turnNo; stay=r()<.5?2:-3; } E.apply(G,E.cur(G),bot(G,stay),r); } down+=G.players.filter(p=>!p.health).length; wins+=G.over&&G.over.win?1:0; }
+    const c=down/(N*3*n); console.log(`  ${n} players, ${E.HEALTH[n-1]} health: each explorer knocked out in ${(100*c).toFixed(1)}% of games; ${(100*wins/N/3).toFixed(0)}% won`); assert(c>.08&&c<.18); }
 });
 
 // ---- whole games: the bot, and random moves. After every move the cards must all be accounted for.
