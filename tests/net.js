@@ -1,11 +1,13 @@
 // Plays the game on separate "phones" (browser contexts) joined over real WebRTC, with the QR step
-// replaced by pasting the text codes. Parts are independent:  node tests/net.js game [players] | rejoin | solo | relay
+// replaced by pasting the text codes. Parts are independent:  node tests/net.js game [players] | rejoin | solo | traps | relay
 const {chromium}=require('playwright'), path=require('path'), assert=require('assert');
 const bot=require('./bot.js'), URL='file://'+path.resolve(__dirname,'../index.html'), SHOTS=process.env.SHOTS;
 const [part='game', count='4']=process.argv.slice(2), errs=[];
 const shot=(p,n)=>SHOTS?p.screenshot({path:path.join(SHOTS,n+'.png')}):null;
 async function phone(b,i,size){ const ctx=await b.newContext({viewport:size||(i?{width:390,height:844}:{width:1280,height:900})}), p=await ctx.newPage();
-  p.on('pageerror',e=>errs.push(`p${i}: ${e.message}`)); p.on('console',m=>{ if(m.type()==='error') errs.push(`p${i}: ${m.text()}`); }); await p.goto(URL); return p; }
+  p.on('pageerror',e=>errs.push(`p${i}: ${e.message}`)); p.on('console',m=>{ if(m.type()==='error') errs.push(`p${i}: ${m.text()}`); }); await p.goto(URL);
+  await p.addLocatorHandler(p.locator('#btn-trap'),b=>b.click()); return p; }   // whoever sets off a trap closes its dialog and plays on
+async function toResult(p){ await p.waitForSelector('#btn-trap, #modal:not(.hidden) #btn-close',{timeout:20000}); await p.evaluate(()=>{ const b=document.querySelector('#btn-trap'); if(b) b.click(); }); await p.waitForSelector('#modal:not(.hidden) #btn-close'); }
 async function swap(host,guest,h,g){ await host.waitForSelector(`${h} #offer-text`,{state:'attached'}); const offer=await host.inputValue(`${h} #offer-text`);
   await guest.fill(`${g} #offer-paste`,offer); await guest.click(`${g} #btn-use-offer`); await guest.waitForSelector(`${g} #answer-text`,{state:'attached'});
   const ans=await guest.inputValue(`${g} #answer-text`); await host.fill(`${h} #reply-paste`,ans); await host.click(`${h} #btn-use-reply`); }
@@ -39,7 +41,7 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     // out of turn: refused; pointing: seen by everyone
     const idle=await host.evaluate(()=>G.order[1]), before=await host.evaluate(()=>net.rev); await pages[idle].evaluate(()=>act({type:'end'})); await pages[idle].waitForFunction(()=>/isn't your turn/.test(document.querySelector('#flash').textContent)); assert.strictEqual(await host.evaluate(()=>net.rev),before);
     await pages[idle].evaluate(()=>act({type:'point',cell:5})); for(const p of pages) await p.waitForSelector('#g-points .point',{state:'attached'});
-    const steps=await play(pages), over=await host.evaluate(()=>G.over); assert(over); for(const p of pages) await p.waitForSelector('#modal:not(.hidden) #btn-close'); await wait(300); await shot(host,'result');
+    const steps=await play(pages), over=await host.evaluate(()=>G.over); assert(over); for(const p of pages) await toResult(p); await wait(300); await shot(host,'result');
     await host.click('#btn-again'); for(const p of pages) await p.waitForFunction(()=>V&&!V.over&&document.querySelector('#modal').classList.contains('hidden')); await synced(pages);
     console.log(`${n} phones, ${steps} moves, ${over.win?'won':'lost'}, then a new game with the same team`); }
   if(part==='rejoin'){ const pages=await table(b,3), host=pages[0]; await host.click('#btn-start'); await pages[2].waitForSelector('#game:not(.hidden)'); 
@@ -51,12 +53,26 @@ const wait=ms=>new Promise(r=>setTimeout(r,ms));
     await host.click('[data-drop="2"]'); await host.waitForSelector('#pause',{state:'hidden'}); assert(await host.evaluate(()=>G.players[2].gone)); await pages[1].waitForSelector('#pause',{state:'hidden'}); await play(pages.slice(0,2)); assert(await host.evaluate(()=>!!G.over)); console.log('carried on without the third player to the end'); }
   if(part==='solo'){ const p=await phone(b,0,{width:360,height:740}); await p.fill('#my-name','Robin'); await p.click('#btn-host'); await p.click('#btn-start');
     // the thief on screen: a treasure goes, a cave gains a card, and nothing says so
-    const t=await p.evaluate(()=>{ const real=Math.random, card=G.rooms.flatMap(r=>r.pile).find(E.isTreasure); G.rooms.forEach(r=>r.pile=r.pile.filter(c=>c!==card)); G.found=[card]; const cards=()=>V.rooms.reduce((n,r)=>n+r.left,0);
+    const t=await p.evaluate(()=>{ const real=Math.random; Math.random=()=>.99; const card=G.rooms.flatMap(r=>r.pile).find(E.isTreasure); G.rooms.forEach(r=>r.pile=r.pile.filter(c=>c!==card)); G.found=[card]; const cards=()=>V.rooms.reduce((n,r)=>n+r.left,0);
       act({type:'move',to:G.rooms[0].cell}); const a=[V.found.length,cards()], log=document.querySelector('#log').textContent; Math.random=()=>0; act({type:'end'}); Math.random=real;
       return {a, b:[V.found.length,cards()], quiet:document.querySelector('#log').textContent===log && document.querySelector('#reveal').classList.contains('hidden') && !document.querySelector('#flash').textContent}; });
-    assert.deepStrictEqual(t.b,[t.a[0]-1,t.a[1]+1]); assert(t.quiet,'the theft is silent'); await play([p]); assert(await p.evaluate(()=>!!G.over));
+    assert.deepStrictEqual(t.b,[t.a[0]-1,t.a[1]+1]); assert(t.quiet,'the theft is silent'); await play([p]); assert(await p.evaluate(()=>!!G.over)); await toResult(p);
     for(const w of [320,360,768,1024]){ await p.setViewportSize({width:w,height:740}); assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll at '+w); }
     await p.evaluate(()=>{ closeModal(); showRules(); }); await wait(100); await shot(p,'rules'); console.log('solo game finished; fits 320 to 1024 px'); }
+  if(part==='traps'){ const pages=await table(b,2), [host,guest]=pages; await host.click('#btn-start'); await guest.waitForSelector('#game:not(.hidden)');
+    for(const p of pages) await p.removeLocatorHandler(p.locator('#btn-trap')); const hp=(p,i)=>p.locator('#players .hp').nth(i).getAttribute('aria-label'), hit=(seat,r,which)=>host.evaluate(([seat,r,which])=>{ const real=Math.random, v=[0,which]; Math.random=()=>v.length?v.shift():.99; hostApply(seat,{type:'move',to:G.rooms[r].cell}); Math.random=real; },[seat,r,which]);
+    await host.evaluate(()=>{ G.order=[1,0]; G.turn=0; net.rev++; hostSend([]); }); await synced(pages); for(const p of pages) assert.strictEqual(await hp(p,0),'5 of 5 health');
+    // the guest sets off the worst trap: a dialog for them, a card for the host, health on both screens
+    await hit(1,0,.99); await guest.waitForSelector('#btn-trap'); const text=await guest.innerText('.trap'), name=await guest.evaluate(()=>E.TRAPS[V.rooms[0].kind==='cave'?'flame':'boulder'].name);
+    assert(text.toLowerCase().includes(name.toLowerCase())&&/lose 3 health points/.test(text)&&/2 left/.test(text),text); await host.waitForFunction(n=>document.querySelector('#reveal').textContent.includes(n)&&!document.querySelector('#reveal').classList.contains('hidden'),name); assert.strictEqual(await host.locator('#btn-trap').count(),0,'only the player it hit gets the dialog');
+    for(const p of pages) assert.strictEqual(await hp(p,0),'2 of 5 health'); await wait(300); await shot(guest,'trap-phone'); await shot(host,'trap-host'); await guest.click('#btn-trap'); assert(await guest.isHidden('#modal')); assert(/2 of 5/.test(await guest.innerText('.my-hp')));
+    // and again: knocked out, and skipped from now on
+    await guest.evaluate(()=>act({type:'end'})); await host.waitForFunction(()=>E.cur(G)===0); await host.evaluate(()=>act({type:'end'})); await hit(1,1,.99); await guest.waitForFunction(()=>/knocked out/i.test((document.querySelector('.trap')||{}).innerText||'')); await shot(guest,'trap-out'); await guest.click('#btn-trap');
+    assert.strictEqual(await hp(host,0),'0 of 5 health'); assert.strictEqual(await host.evaluate(()=>E.cur(G)),0); await host.evaluate(()=>act({type:'end'})); assert.strictEqual(await host.evaluate(()=>E.cur(G)),0,'skipped'); await wait(2300); assert(/turns are skipped/.test(await guest.innerText('.my-hp'))); await shot(guest,'after-out'); await shot(host,'after-host');
+    // the last one standing falls: the trap dialog comes first, then the result
+    await host.evaluate(()=>{ G.players[0].health=1; }); await hit(0,2,.99); await host.waitForSelector('#btn-trap'); await wait(2200); assert.strictEqual(await host.locator('#btn-trap').count(),1,'the result waits'); await host.keyboard.press('Escape');
+    for(const p of pages){ await p.waitForSelector('#modal:not(.hidden) #btn-close'); assert(/Nobody is left standing/i.test(await p.innerText('#modal'))); }
+    await host.click('#btn-again'); await synced(pages); await guest.waitForFunction(()=>V&&!V.over); for(const p of pages) assert.strictEqual(await hp(p,0),'5 of 5 health'); console.log('trap dialog, health, knock-out, skipped turns and the lost game all shown'); }
   if(part==='relay'){ const p=await phone(b,0), host=async()=>{ await p.reload(); await p.fill('#my-name','Robin'); await p.click('#btn-host'); };
     const state=()=>p.textContent('#relay-state'), type=async(u,c)=>{ await p.evaluate(([u,c])=>{ document.querySelector('#relay-box').open=true; document.querySelector('#relay-user').value=u; document.querySelector('#relay-pass').value=c; saveRelay(); },[u,c]); };
     await host(); assert.strictEqual(await state(),'off');

@@ -5,7 +5,8 @@
    still face down in the rooms are counted, never named.
 
    Camp is only a way in: once on the map, explorers stay on it, and rooms are reached across the map.
-   They can go back to camp when all 8 treasures are found.
+   They can go back to camp when all 8 treasures are found. An explorer with no health left is knocked
+   out: they stay where they fell, their turns are skipped, and the team can win without them.
    A turn: one move and one search, in either order, then End turn. Remedies can be used at any
    point in your turn. Actions: move {to}, search, place {dir}, remedy {id, at}, end,
    point {cell} (any player, any time: just a marker), drop {seat} (host only).
@@ -38,6 +39,20 @@ E.REMEDIES = {
   pepper:{name:"Pepper Pouch", clears:["vine","mossback"]},
   smoke:{name:"Smoke Pot", clears:["wasps"]}
 };
+// Each room starts with the three traps of its kind. When an explorer stops in a room there is one
+// 25% roll; if it hits, one of the traps left there goes off, at random, and is used up.
+E.HEALTH = 5;
+E.TRAP_CHANCE = 0.25;
+E.TRAPS = {
+  darts:{name:"Poison Darts", room:"temple", hurt:1, text:"Something in the wall goes pfft."},
+  spikes:{name:"Spiked Pit", room:"temple", hurt:2, text:"The floor was only pretending."},
+  boulder:{name:"Falling Boulder", room:"temple", hurt:3, text:"It has waited centuries for this."},
+  snakes:{name:"Snake Pit", room:"cave", hurt:1, text:"They were having a quiet evening."},
+  thorns:{name:"Poisonous Vine", room:"cave", hurt:2, text:"It only wanted a hug."},
+  flame:{name:"Flaming Funnel", room:"cave", hurt:3, text:"A roar, then a great deal of light."}
+};
+// Still on their feet: neither gone home nor knocked out
+E.standing = p => !p.gone && p.health>0;
 const kindOf = E.kindOf = card => card.split(":")[1];             // "d:vine:2" -> "vine"
 const isTreasure = E.isTreasure = card => card[0]==="t";
 E.canClear = (remedy, card) => !!E.REMEDIES[remedy] && E.REMEDIES[remedy].clears.includes(kindOf(card));
@@ -56,9 +71,10 @@ E.newGame = function(players, opts, rnd){
   const count={temple:0, cave:0};
   const rooms=tiles.map((t,c)=>({t,c})).filter(x=>M.isRoom(x.t)).map(({t,c})=>{
     const n=count[t.type]++, name=(t.type==="temple" ? ["Temple of Tides","Temple of Embers"] : ["Whisper Cave","Hollow Cave"])[n];
-    return {cell:c, kind:t.type, name, pile:deck.splice(0, t.type==="temple"?5:4)}; });
+    return {cell:c, kind:t.type, name, pile:deck.splice(0, t.type==="temple"?5:4),
+      traps:Object.keys(E.TRAPS).filter(k=>E.TRAPS[k].room===t.type)}; });
   return {v:1, tiles, rooms, blocks:{}, remedies:pack(opts.remedies, rnd), found:[], cleared:[],
-    players:players.map(p=>({name:p.name, colour:p.colour, at:CAMP, gone:false})),
+    players:players.map(p=>({name:p.name, colour:p.colour, at:CAMP, health:E.HEALTH, gone:false})),
     order:shuffle(players.map((_,i)=>i), rnd), turn:0, turnNo:1, moved:false, searched:false, walked:false, pending:null,
     opts:{quick:!!opts.quick}, log:[], over:null};
 };
@@ -99,11 +115,11 @@ E.destinations = (G, from) => { const seen=E.walks(G,from); return (E.canGoHome(
 E.openEntrances = (G, cell) => [0,1,2,3].filter(d=>open(G,cell,d,G.blocks));
 
 // ---------------------------------------------------------------- CAN IT STILL BE DONE?
-// True if, for some way of spending the remaining remedies, every explorer on the map has a way out and
+// True if, for some way of spending the remaining remedies, every explorer still standing on the map has a way out and
 // somebody can get to every room that still hides a treasure. Blocked entrances can split the map into
 // parts: a part with treasure needs an explorer in it already, or one still at camp to walk in.
 E.hopeful = function(G){
-  const team=G.players.filter(p=>!p.gone), out=team.filter(p=>p.at!==CAMP).map(p=>p.at), atCamp=team.length-out.length;
+  const team=G.players.filter(E.standing), out=team.filter(p=>p.at!==CAMP).map(p=>p.at), atCamp=team.length-out.length;
   const hiding=G.rooms.filter(r=>r.pile.some(isTreasure)).map(r=>r.cell);
   const fine=blocks=>{
     const reach=new Set(); for(const at of out) if(!reach.has(at)){ const seen=E.walks(G,at,blocks); if(!seen.has(CAMP)) return false; seen.forEach((_,c)=>reach.add(c)); }
@@ -121,9 +137,11 @@ E.hopeful = function(G){
 };
 function settle(G, fx){
   if(G.over || G.pending) return;
-  if(G.found.length===8 && (G.opts.quick || G.players.every(p=>p.gone || p.at===CAMP))) G.over={win:true};
+  const team=G.players.filter(E.standing);
+  if(!team.length) G.over={win:false, down:true};
+  else if(G.found.length===8 && (G.opts.quick || team.every(p=>p.at===CAMP))) G.over={win:true};
   else if(!E.hopeful(G)){
-    const seen=E.walks(G,CAMP), stuck=G.players.map((p,i)=>i).filter(i=>!G.players[i].gone && !seen.has(G.players[i].at));
+    const seen=E.walks(G,CAMP), stuck=G.players.map((p,i)=>i).filter(i=>E.standing(G.players[i]) && !seen.has(G.players[i].at));
     G.over={win:false, stuck};
   }
   if(G.over) fx.push({k:"over", win:G.over.win});
@@ -156,9 +174,19 @@ function thief(G, rnd){
   E.thiefCave(G, G.rooms.filter(r=>r.kind==="cave"), rnd).pile.push(card); G.found=G.found.filter(c=>c!==card);
 }
 
+// ---------------------------------------------------------------- TRAPS
+function trap(G, seat, room, fx, rnd){
+  if(!room.traps.length || rnd()>=E.TRAP_CHANCE) return;
+  const me=G.players[seat], id=room.traps.splice(Math.floor(rnd()*room.traps.length),1)[0], T=E.TRAPS[id];
+  me.health=Math.max(0, me.health-T.hurt);
+  say(G,seat,"set off a trap in "+room.name+": "+T.name+", "+T.hurt+" health lost"+(me.health?"":". Knocked out!"));
+  fx.push({k:"trap", seat, id, health:me.health});
+  if(!me.health && G.players.some(E.standing)) nextTurn(G,fx,rnd);
+}
+
 function nextTurn(G, fx, rnd){
   const was=G.turn;
-  for(let i=0;i<G.order.length;i++){ G.turn=(G.turn+1)%G.order.length; if(!G.players[E.cur(G)].gone) break; }
+  for(let i=0;i<G.order.length;i++){ G.turn=(G.turn+1)%G.order.length; if(E.standing(G.players[E.cur(G)])) break; }
   if(G.turn<=was){ if(G.walked) thief(G, rnd); G.walked=false; }   // everyone has had a turn: the round is over
   G.turnNo++; G.moved=false; G.searched=false; fx.push({k:"turn", seat:E.cur(G)});
 }
@@ -207,6 +235,7 @@ E.apply = function(G, seat, a, rnd){
       if(a.to===CAMP && !E.canGoHome(G)) return no("Nobody goes back to camp until all 8 treasures are found.");
       const path=E.route(G,me.at,a.to); if(!path) return no("There's no open way there across the map.");
       fx.push({k:"walk", seat, from:me.at, path}); me.at=a.to; G.moved=true; G.walked=true; say(G,seat,"walked to "+placeName(G,a.to));
+      if(a.to!==CAMP) trap(G,seat,E.roomAt(G,a.to),fx,rnd);
       return done();
     }
     case "search": {

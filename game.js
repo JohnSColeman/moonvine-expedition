@@ -6,7 +6,7 @@
    ===================================================================== */
 "use strict";
 const NET=HotNet, E=MoonEngine, M=MoonMap, ART=MoonArt, CAMP=E.CAMP;
-const APP="moonvine", APP_VERSION="2";     // host and guests must match
+const APP="moonvine", APP_VERSION="3";     // host and guests must match
 const HOST_KEY="moonvine-3d-host", CLIENT_KEY="moonvine-client", NAME_KEY="moonvine-name", RELAY_KEY="moonvine-relay", HOTPRESS_RELAY_KEY="hotpress-p2p-relay", SOUND_KEY="moonvine-sound";
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -282,12 +282,12 @@ function frame(now){
     for(let d=0;d<4;d++){ const card=V.blocks[E.blockKey(c,d)]; if(card){ const k=E.kindOf(card), [x,y]=ART.INDOOR[d]; S.put(ART.sprite(k,Q,d%2===1),x,y,["wasps","mist"].includes(k)?beat*2:k==="vine"||k==="mossback"?beat:0,ART.inkOf(k)); } }
     if(V.pending&&V.pending.cell===c&&!walking){ const k=E.kindOf(V.pending.card); S.put(ART.sprite(k,Q),64,64,30+beat*2,ART.inkOf(k)); } }
   else if(c===CAMP){ S.put(ART.flame(beat),82,76,0,Iso.ink("embers")); V.found.forEach(t=>{ const k=E.kindOf(t), [x,y]=TREASURE_SPOT[Object.keys(E.TREASURES).indexOf(k)]; S.put(ART.sprite(k,.65*Q),x,y,0,Iso.ink("treasure")); }); }
-  V.players.forEach((p,i)=>{ if(p.gone) return; if(w&&w.seat===i) S.put(ART.pawn(p.colour,Q,w.back,w.step),w.r[0],w.r[1],w.step,Iso.ink(p.colour)); else if(p.at===c&&!(walking&&walking.seat===i)) S.put(ART.pawn(p.colour,Q),...roomSpot(c,i),0,Iso.ink(p.colour)); });
+  V.players.forEach((p,i)=>{ if(p.gone) return; if(w&&w.seat===i) S.put(ART.pawn(p.colour,Q,w.back,w.step),w.r[0],w.r[1],w.step,Iso.ink(p.colour)); else if(p.at===c&&!(walking&&walking.seat===i)) S.put(p.health?ART.pawn(p.colour,Q):ART.fallen(p.colour,Q),...roomSpot(c,i),0,Iso.ink(p.colour)); });
   S.show($("#room"),Z);
   if(mapDirty||walking){ mapDirty=false; const T=mapScreen; T.copy(mapBase);
     V.rooms.forEach(r=>{ if(r.left&&r.kind==="temple") T.put(ART.cardsSmall(r.left),...ART.mid(r.cell),6,Iso.ink("bone")); });
     Object.entries(V.blocks).forEach(([k,card])=>{ const [c,d]=k.split(":").map(Number); T.put(ART.sprite(E.kindOf(card),.5*Q,d%2===1),...doorOnMap(c,d),1,ART.inkOf(E.kindOf(card))); });
-    V.players.forEach((p,i)=>{ if(!p.gone) T.put(ART.pawn(p.colour,.5*Q),...(w&&w.seat===i?w.m:mapSpot(p.at,i)),1,Iso.ink(p.colour)); });
+    V.players.forEach((p,i)=>{ if(!p.gone) T.put(p.health||w&&w.seat===i?ART.pawn(p.colour,.5*Q):ART.fallen(p.colour,.5*Q),...(w&&w.seat===i?w.m:mapSpot(p.at,i)),1,Iso.ink(p.colour)); });
     T.show($("#map"),Z); }
 }
 requestAnimationFrame(frame);
@@ -301,11 +301,29 @@ function boardTap(e){
 }
 ["#board","#room-ui"].forEach(b=>{ $(b).addEventListener("click",boardTap); $(b).addEventListener("keydown",e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); boardTap(e); } }); });
 
+// ================= HEALTH AND TRAPS
+// While an explorer walks into a trap, their old health is shown until they get there.
+let hurting=null, trapDue=false;
+const HEART="M5 9L1.2 5.2Q-.4 3 1.2 1.4Q3.4-.2 5 2.2Q6.6-.2 8.8 1.4Q10.4 3 8.8 5.2z";
+const hearts=n=>`<svg class="hp" viewBox="0 0 ${E.HEALTH*11} 10" role="img" aria-label="${n} of ${E.HEALTH} health">${Array.from({length:E.HEALTH},(_,i)=>`<path transform="translate(${i*11+.5} 0)" d="${HEART}" class="${i<n?"on":"off"}"/>`).join("")}</svg>`;
+const healthOf=i=>hurting&&hurting.seat===i?hurting.was:V.players[i].health;
+const points=n=>n+(n===1?" health point":" health points");
+function afterWalk(fn){ const id=V.id, go=()=>{ if(!V||V.id!==id) return; if(walking) setTimeout(go,60); else fn(); }; go(); }
+function springTrap(f){
+  const T=E.TRAPS[f.id], me=f.seat===mySeat, name=V.players[f.seat].name; if(me) trapDue=true;
+  const h=hurting={seat:f.seat,was:Math.min(E.HEALTH,f.health+T.hurt)}; if(f.health===0) h.was=null;
+  afterWalk(()=>{ if(hurting===h) hurting=null; render(); sound("trap");
+    if(!me){ reveal("danger",f.id,T.name,`${esc(name)} loses ${points(T.hurt)}${f.health?`, ${f.health} left`:" and is knocked out"}.`); return; }
+    try{ if(navigator.vibrate) navigator.vibrate([80,60,160]); }catch(e){}
+    openModal(`<div class="trap">${ART.icon(f.id)}<h2>It's a trap!</h2><h3>${T.name}</h3><p>${T.text}</p><p class="hurt">You lose ${points(T.hurt)}.</p>${hearts(f.health)}<p>${f.health?`You have ${f.health} left.`:V.over?"You're knocked out.":"You're knocked out. Your team carries on without you, and you can still tap the map to point things out."}</p><button class="primary" id="btn-trap">${f.health?"Carry on":"Close"}</button></div>`);
+    $("#btn-trap").onclick=()=>{ trapDue=false; closeModal(); }; });
+}
+
 // ================= TURN PANEL
 function render(){
   if(!V) return; const cur=E.cur(V), me=mine(), who=V.players[cur], room=E.roomAt(V,who.at), box=$("#turn");
   if(!me||(selRemedy&&!V.remedies.includes(selRemedy))) selRemedy=null;
-  $("#players").innerHTML=V.order.map(i=>{ const p=V.players[i]; return `<span class="pl${i===cur&&!V.over?" now":""}${p.gone?" gone":""}">${ART.pawnIcon(p.colour)}${esc(p.name)}${i===mySeat&&V.players.length>1?" (you)":""}</span>`; }).join("");
+  $("#players").innerHTML=V.order.map(i=>{ const p=V.players[i]; return `<span class="pl${i===cur&&!V.over?" now":""}${p.gone?" gone":healthOf(i)?"":" out"}">${ART.pawnIcon(p.colour)}<span>${esc(p.name)}${i===mySeat&&V.players.length>1?" (you)":""}${p.gone?"":hearts(healthOf(i))}</span></span>`; }).join("");
   drawLive(); placePawns();
   let h=""; const left=8-V.found.length;
   if(V.over) h=`<h2>${V.over.win?"Expedition complete":"The jungle wins"}</h2><div class="go"><button class="wide" id="btn-result">See the result</button></div>`;
@@ -315,9 +333,11 @@ function render(){
   else if(me){ const can=room&&room.left&&!V.searched, dest=V.moved?[]:E.destinations(V,who.at);
     h=`<h2>${V.players.length>1?"Your turn, "+esc(who.name):"Turn "+V.turnNo}</h2><p>${!left?(who.at===CAMP?"You're safe at camp. Wait for the others.":"All 8 treasures found. Get back to camp!"):can?`You're at ${room.name}. Turn over a card?`:V.searched?(V.moved?"You've moved and searched. End your turn.":dest.length?"You can still move, or end your turn.":"No open trail leads to another room. Use a remedy, or end your turn."):V.moved?"Nothing to search here. End your turn.":dest.length?"Move to a room, then turn over a card.":"No open trail leads to another room. Use a remedy, or end your turn."}</p><div class="go">`;
     if(can) h+=`<button class="primary wide" id="btn-search">Turn over a card <small>${room.left} left at ${room.name}</small></button>`;
-    dest.forEach(c=>{ const r=E.roomAt(V,c); h+=`<button data-go="${c}">${r?r.name:"Base camp"}<small>${r?(r.left?r.left+(r.left>1?" cards":" card"):"empty")+", "+E.openEntrances(V,c).length+" open":"everyone meets here"}</small></button>`; });
+    dest.forEach(c=>{ const r=E.roomAt(V,c); h+=`<button data-go="${c}">${r?r.name:"Base camp"}<small>${r?(r.left?r.left+(r.left>1?" cards":" card"):"empty")+", "+E.openEntrances(V,c).length+" open, "+(r.traps.length||"no")+(r.traps.length===1?" trap":" traps"):"everyone meets here"}</small></button>`; });
     h+=`<button class="wide ${can?"":V.moved||V.searched?"primary":""}" id="btn-end">End turn</button></div>`; }
   else h=`<h2>${esc(who.name)}'s turn</h2><p>${left?left+(left>1?" treasures":" treasure")+" still to find.":"All 8 treasures found. Everyone back to camp!"} Tap the map to point something out.</p>`;
+  const my=V.players[mySeat], hp=my?healthOf(mySeat):0;
+  if(my&&!V.over) h+=`<p class="my-hp"><b>Your health</b> ${hearts(hp)} ${hp?`${hp} of ${E.HEALTH}`:"Knocked out: your turns are skipped"}</p>`;
   box.innerHTML=h; box.classList.toggle("mine",me);
   box.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>act({type:"move",to:+b.dataset.go}));
   box.querySelectorAll("[data-place]").forEach(b=>b.onclick=()=>act({type:"place",dir:+b.dataset.place}));
@@ -333,10 +353,10 @@ function render(){
 }
 // Every change arrives here, on the host and on guests alike.
 function show(v, fx){
-  V=v; if(drawnFor!==V.id){ drawnFor=V.id; walking=null; shownOver=false; selRemedy=null; $("#reveal").classList.add("hidden"); closeModal(); drawMap(); }
+  V=v; if(drawnFor!==V.id){ drawnFor=V.id; walking=null; shownOver=false; selRemedy=null; hurting=null; trapDue=false; $("#reveal").classList.add("hidden"); closeModal(); drawMap(); }
   const w=fx.find(f=>f.k==="walk"); if(w) walk(w);
   render(); playFx(fx);
-  if(V.over&&!shownOver){ shownOver=true; setTimeout(()=>{ if(V&&V.over) showResult(); }, fx.length?1700:0); }
+  if(V.over&&!shownOver){ shownOver=true; const due=()=>{ if(!V||!V.over) return; if(walking||trapDue) setTimeout(due,250); else showResult(); }; setTimeout(due, fx.length?1700:0); }
 }
 let revealTimer=null;
 function reveal(kind,k,title,text){ const r=$("#reveal"); r.className=kind; r.innerHTML=`${ART.icon(k)}<h3>${title}</h3><p>${text}</p>`; r.style.animation="none"; void r.offsetWidth; r.style.animation=""; clearTimeout(revealTimer); revealTimer=setTimeout(()=>r.classList.add("hidden"),2000); }
@@ -344,6 +364,7 @@ $("#reveal").onclick=()=>$("#reveal").classList.add("hidden");
 function playFx(fx){ for(const f of fx){
   if(f.k==="card"){ const k=E.kindOf(f.card); if(E.isTreasure(f.card)){ reveal("treasure",k,E.nameOf(f.card),`${V.found.length} of 8 treasures`); sound("good"); } else { reveal("danger",k,E.nameOf(f.card),E.DANGERS[k].text); sound("bad"); } }
   else if(f.k==="remedy"){ reveal("remedy",f.id,E.REMEDIES[f.id].name,`The ${E.nameOf(f.card)} is gone.`); sound("cure"); }
+  else if(f.k==="trap") springTrap(f);
   else if(f.k==="walk") sound("step"); else if(f.k==="over") sound(f.win?"win":"lose");
   else if((f.k==="turn"||f.k==="start")&&mine()&&V.players.length>1){ sound("turn"); try{ if(navigator.vibrate) navigator.vibrate(150); }catch(e){} }
   else if(f.k==="point"){ const p=V.players[f.seat], [x,y]=mp(...ART.mid(f.cell),0), g=document.createElementNS("http://www.w3.org/2000/svg","g");
@@ -352,32 +373,37 @@ function playFx(fx){ for(const f of fx){
 } }
 function showResult(){
   if(!V.over) return; const win=V.over.win, stuck=(V.over.stuck||[]).map(i=>i===mySeat?"you":V.players[i].name), lost=V.rooms.flatMap(r=>(r.pile||[]).filter(E.isTreasure).map(c=>({c,r})));
+  const fell=V.players.map((p,i)=>!p.gone&&!p.health?(i===mySeat?"You":p.name):"").filter(Boolean).sort((a,b)=>(b==="You")-(a==="You"));
   const icons=a=>`<div class="cards">${a.map(c=>`<div>${ART.icon(E.kindOf(c))}${E.nameOf(c)}</div>`).join("")}</div>`;
-  openModal(`<h2>${win?"Expedition complete!":"The jungle wins"}</h2><p>${win?`All 8 treasures recovered in ${V.turnNo} turns.`:stuck.length?`The way out is sealed for ${esc(list(stuck))}, and no remedy left in the pack can open it.`:"Nobody can reach a room that still hides treasure, and no remedy left in the pack can open the way."}</p>
+  openModal(`<h2>${win?"Expedition complete!":"The jungle wins"}</h2><p>${win?`All 8 treasures recovered in ${V.turnNo} turns.`:V.over.down?"Nobody is left standing.":stuck.length?`The way out is sealed for ${esc(list(stuck))}, and no remedy left in the pack can open it.`:"Nobody can reach a room that still hides treasure, and no remedy left in the pack can open the way."}${!V.over.down&&fell.length?` ${esc(list(fell))} ${fell.length>1||fell[0]==="You"?"were":"was"} knocked out on the way.`:""}</p>
     ${V.found.length?`<h3>Recovered</h3>${icons(V.found)}`:""}${lost.length?`<h3>Left behind</h3>${icons(lost.map(x=>x.c))}`:""}
     <div class="row">${mode==="host"?`<button class="primary" id="btn-again">New expedition, same team</button>`:""}<button id="btn-close">Look at the map</button></div>${mode==="guest"?`<p class="small">The host can start another expedition with the same team.</p>`:""}`);
   $("#btn-close").onclick=closeModal; const a=$("#btn-again"); if(a) a.onclick=()=>{ closeModal(); playAgain(); };
 }
 function showRules(){
   const row=o=>`<div class="cards">${Object.entries(o).map(([k,d])=>`<div>${ART.icon(k)}${d.name||d}${d.n>1?" × "+d.n:""}</div>`).join("")}</div>`;
-  openModal(`<h2>How to play</h2><p>You're one team. Find all 8 treasures and bring everyone back to base camp. You win or lose together.</p>
+  const traps=k=>`<div class="cards">${Object.entries(E.TRAPS).filter(([,t])=>t.room===k).map(([id,t])=>`<div>${ART.icon(id)}${t.name}, −${t.hurt}</div>`).join("")}</div>`;
+  openModal(`<h2>How to play</h2><p>You're one team. Find all 8 treasures and bring everyone still standing back to base camp. You win or lose together.</p>
   <h3>The map</h3><p>Two caves and two temples lie among the trails. Each cave hides 4 cards and each temple 5: the 8 treasures and 10 dangers, shuffled. Yellow arrows mark the ways in and out. You can enter by any of them, but once you're on the map you stay on it until all 8 treasures are found. Then everyone heads back to camp.</p>
   <h3>On your turn</h3><ul><li><b>Move</b> once, to any room you can reach by an open trail across the map. You can't go round the outside.</li><li><b>Turn over one card</b> in the room you're in, before or after moving.</li><li><b>Use remedies</b> whenever you like, on any danger on the map.</li><li>Then <b>End turn</b>.</li></ul>
   <h3>Cards</h3><ul><li>A <b>treasure</b> goes straight to camp.</li><li>A <b>danger</b> blocks an open entrance of that room, and you choose which. Nobody can pass it. Or stop it at once with a remedy that works on it.</li></ul>
   <h3>Remedies: the team shares them, and each works once</h3><ul>${Object.values(E.REMEDIES).map(r=>`<li><b>${r.name}</b>: ${list(r.clears.map(k=>E.DANGERS[k].name)).replace(" and "," or ")}</li>`).join("")}</ul>
   <h3>Dangers</h3>${row(E.DANGERS)}<h3>Treasures</h3>${row(E.TREASURES)}
+  <h3>Health and traps</h3><p>Every explorer has ${E.HEALTH} health points, and there's no way to get them back. Each room hides three traps. Whenever you stop in a room there's a 1 in 4 chance of setting one off, picked at random from those left. Walking through is safe, and a trap works only once.</p>
+  <h4>In temples</h4>${traps("temple")}<h4>In caves</h4>${traps("cave")}
+  <p>With no health left you're knocked out. You stay where you fell and your turns are skipped, but the team can still win without you.</p>
   <h3>The sneaky thief</h3><p>While you're out exploring, a thief may slip into camp and hide one of your treasures at the bottom of a cave's cards. The more treasures you have, the likelier it is, and nobody will tell you. Keep an eye on your treasures! Once all 8 are at camp, they're safe.</p>
-  <h3>Losing</h3><p>The game is lost if an explorer has no way out, or nobody can reach a room that still hides treasure, and the remedies left can't open the way. Dangers can cut the map in two, so choose carefully what they block.</p>
+  <h3>Losing</h3><p>The game is lost if an explorer has no way out, or nobody can reach a room that still hides treasure, and the remedies left can't open the way. Dangers can cut the map in two, so choose carefully what they block. It's also lost if everyone is knocked out.</p>
   <h3>Playing together</h3><p>When it isn't your turn, tap the map to point something out to everyone.</p><div class="row"><button class="primary" id="btn-close">Close</button></div>`);
   $("#modal").scrollTop=0; $("#btn-close").onclick=closeModal;
 }
 $("#btn-rules1").onclick=showRules; $("#btn-rules2").onclick=showRules;
-document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&$("#btn-close")) closeModal(); });
+document.addEventListener("keydown",e=>{ if(e.key!=="Escape") return; if($("#btn-trap")) $("#btn-trap").click(); else if($("#btn-close")) closeModal(); });
 function enterGame(){ keepAwake(); $("#setup").classList.add("hidden"); $("#game").classList.remove("hidden"); $("#pair-box").innerHTML=""; $("#join-box").innerHTML=""; window.scrollTo(0,0); }
 
 // ================= SOUND AND SCREEN
 let soundOn=store.get(SOUND_KEY)!=="off", ac=null;
-const TUNES={good:[[660,0],[880,.1],[1320,.2]], bad:[[196,0,"sawtooth"],[147,.16,"sawtooth"]], cure:[[523,0],[784,.1]], step:[[240,0,"triangle"],[200,.14,"triangle"]], turn:[[587,0],[784,.14]], win:[[523,0],[659,.14],[784,.28],[1047,.42]], lose:[[330,0],[262,.2],[196,.4]]};
+const TUNES={good:[[660,0],[880,.1],[1320,.2]], trap:[[110,0,"sawtooth"],[92,.1,"sawtooth"],[62,.22,"sawtooth"]], bad:[[196,0,"sawtooth"],[147,.16,"sawtooth"]], cure:[[523,0],[784,.1]], step:[[240,0,"triangle"],[200,.14,"triangle"]], turn:[[587,0],[784,.14]], win:[[523,0],[659,.14],[784,.28],[1047,.42]], lose:[[330,0],[262,.2],[196,.4]]};
 function sound(k){ if(!soundOn) return; try{ ac=ac||new (window.AudioContext||window.webkitAudioContext)(); if(ac.state==="suspended") ac.resume();
   TUNES[k].forEach(([f,at,type])=>{ const o=ac.createOscillator(), g=ac.createGain(), t=ac.currentTime+at; o.type=type||"sine"; o.frequency.value=f; g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(type==="sawtooth"?.05:.13,t+.02); g.gain.exponentialRampToValueAtTime(.0001,t+.3); o.connect(g).connect(ac.destination); o.start(t); o.stop(t+.32); }); }catch(e){} }
 function drawSound(){ $("#btn-sound").textContent=soundOn?"Sound on":"Sound off"; $("#btn-sound").setAttribute("aria-pressed",soundOn); }
