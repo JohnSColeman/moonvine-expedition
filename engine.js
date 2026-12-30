@@ -41,7 +41,10 @@ E.REMEDIES = {
 };
 // Each room starts with the three traps of its kind. When an explorer stops in a room there is one
 // 25% roll; if it hits, one of the traps left there goes off, at random, and is used up.
-E.HEALTH = 5;
+// Health for each explorer, by team size: 1, 2, 3 or 4 players. Smaller teams visit more rooms each, so they
+// need more. Set from simulated games (tests/engine.js balance) so that an explorer's chance of being knocked
+// out is about the same, roughly 1 in 8, whatever the size of the team.
+E.HEALTH = [10, 6, 5, 4];
 E.TRAP_CHANCE = 0.25;
 E.TRAPS = {
   darts:{name:"Poison Darts", room:"temple", hurt:1, text:"Something in the wall goes pfft."},
@@ -68,13 +71,13 @@ const pack = (n, rnd) => { const all=Object.keys(E.REMEDIES), some=shuffle(all.s
 E.newGame = function(players, opts, rnd){
   rnd = rnd || Math.random; opts = opts || {};
   const tiles=M.generate(rnd, {exits:opts.exits||4+Math.floor(rnd()*3)}), deck=shuffle(E.deck(), rnd);
-  const count={temple:0, cave:0};
+  const count={temple:0, cave:0}, health=E.HEALTH[players.length-1];
   const rooms=tiles.map((t,c)=>({t,c})).filter(x=>M.isRoom(x.t)).map(({t,c})=>{
     const n=count[t.type]++, name=(t.type==="temple" ? ["Temple of Tides","Temple of Embers"] : ["Whisper Cave","Hollow Cave"])[n];
     return {cell:c, kind:t.type, name, pile:deck.splice(0, t.type==="temple"?5:4),
       traps:Object.keys(E.TRAPS).filter(k=>E.TRAPS[k].room===t.type)}; });
-  return {v:1, tiles, rooms, blocks:{}, remedies:pack(opts.remedies, rnd), found:[], cleared:[],
-    players:players.map(p=>({name:p.name, colour:p.colour, at:CAMP, health:E.HEALTH, gone:false})),
+  return {v:1, health, tiles, rooms, blocks:{}, remedies:pack(opts.remedies, rnd), found:[], cleared:[],
+    players:players.map(p=>({name:p.name, colour:p.colour, at:CAMP, health, gone:false})),
     order:shuffle(players.map((_,i)=>i), rnd), turn:0, turnNo:1, moved:false, searched:false, walked:false, pending:null,
     opts:{quick:!!opts.quick}, log:[], over:null};
 };
